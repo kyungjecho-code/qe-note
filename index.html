@@ -763,7 +763,25 @@ async function saveBackup(){
   const data=JSON.stringify({app:"qe-note",v:1,exportedAt:new Date().toISOString(),...S},null,1);
   let dl=null; try{ dl=await window.claude?.use?.("downloads"); }catch(e){}
   if(!dl){ toast("이 환경에서는 파일 저장을 쓸 수 없습니다"); return false; }
-  try{ await dl.save({filename:"기술사_학습노트_백업_"+todayStr()+".json",data}); toast("백업 파일을 저장했습니다"); return true; }catch(e){ toast("저장하지 않았습니다"); return false; }
+  try{ await dl.save({filename:"기술사_학습노트_백업_"+todayStr()+".json",data}); }catch(e){ toast("저장하지 않았습니다"); return false; }
+  const now=Date.now(); S.settings.bk=now; S.settings.u=now; lsSave(); cloudWrite("settings");   // 마지막 백업 시각(모든 기기 공유)
+  toast("백업 파일을 저장했습니다"); const el=document.getElementById("bkLast"); if(el) el.textContent=bkLabel(); return true;
+}
+/* 주 1회 백업 알림: 마지막 백업 후 7일이 지나면 열 때 알림 */
+const BK_DAYS=7;
+function bkAge(){ const b=S.settings.bk; return b? Math.floor((Date.now()-b)/864e5) : null; }
+function bkLabel(){ const b=S.settings.bk; if(!b) return "아직 백업하지 않았습니다"; const d=new Date(b), n=bkAge(); return "마지막 백업: "+(d.getMonth()+1)+"/"+d.getDate()+" ("+(n===0?"오늘":n+"일 전")+")"; }
+async function bkCheck(){
+  const has=Object.values(S.answers).some(a=>(a.text||"").trim()||a.reviews||a.expl);
+  if(!has || document.getElementById("modal")) return;
+  const n=bkAge(); if(n!==null && n<BK_DAYS) return;
+  if(n===null){ const first=Math.min(...Object.values(S.answers).map(a=>a.first||a.u||Date.now())); if(Date.now()-first<BK_DAYS*864e5) return; }
+  if(localStorage.getItem("qe-bk-snooze")===todayStr()) return;
+  const ok=await confirmBox({ title:"백업할 때가 되었습니다", ok:"지금 백업 저장",
+    body:`<p style="margin:8px 0">${esc(bkLabel())}. 일주일에 한 번 백업 파일을 저장해 두면, 구독이 끝나거나 다른 판(GitHub판)으로 옮길 때 기록을 그대로 가져갈 수 있습니다.</p><p class="small muted" style="margin:0">PC나 아이패드 어느 한 곳에서만 저장하면 됩니다.</p>`,
+    extra:`<button class="btn" data-snz>오늘은 그만</button>`,
+    bind:bg=>{ bg.querySelector("[data-snz]").onclick=e=>{ e.stopPropagation(); localStorage.setItem("qe-bk-snooze",todayStr()); bg.querySelector("[data-no]").click(); }; } });
+  if(ok) saveBackup(); else localStorage.setItem("qe-bk-snooze",todayStr());
 }
 async function askReset(){
   const ans=Object.values(S.answers), nA=ans.filter(a=>(a.text||"").trim()).length, nR=ans.reduce((s,a)=>s+((a.reviews||[]).length),0), nX=ans.filter(a=>a.expl).length;
@@ -1703,7 +1721,7 @@ function viewMonitor(){
   const due=study.filter(d=>d.d<=t).reduce((s,d)=>s+d.q.length,0), got=Object.keys(firsts).length;
   return `<div class="stack">
     <div class="row" style="justify-content:space-between;align-items:flex-end"><div><h1>진도현황</h1><div class="small muted">계획 대비 누적 작성 문항과 매일의 학습 기록</div></div>
-      <div class="row"><button class="btn" id="bkOut">백업 파일 저장</button><label class="btn" for="bkIn">백업 불러오기</label><input type="file" id="bkIn" accept="application/json,.json" hidden><span class="sp"></span><button class="btn danger" id="rstBtn2">학습노트 초기화</button></div></div>
+      <div class="row"><button class="btn" id="bkOut">백업 파일 저장</button><span class="small muted" id="bkLast">${esc(bkLabel())}</span><label class="btn" for="bkIn">백업 불러오기</label><input type="file" id="bkIn" accept="application/json,.json" hidden><span class="sp"></span><button class="btn danger" id="rstBtn2">학습노트 초기화</button></div></div>
     <div class="kpis">
       <div class="panel kpi"><div class="l">오늘까지 계획</div><div class="v">${due}</div><div class="small muted">신규 학습 문항</div></div>
       <div class="panel kpi"><div class="l">실제 작성</div><div class="v">${got}</div><div class="small ${got<due?"red":"muted"}">${got>=due?"계획보다 "+(got-due)+"문항 앞섬":"계획보다 "+(due-got)+"문항 늦음"}</div></div>
@@ -1789,6 +1807,7 @@ function setDday(){ const n=diffDays(todayStr(),EXAM); $("#dday").textContent = 
   D.qs.forEach(q=>{ R[q.k].qids.push(q.id); q.ch=R[q.k].ch; if(!q.ty) q.ty = R[q.k].type==="calc"?"calc":"desc"; });
   render();
   cloudInit();
+  setTimeout(bkCheck,6000);   // 계정 기록을 받아온 뒤 확인
 })();
 </script>
 </body></html>
