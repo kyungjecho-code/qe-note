@@ -258,6 +258,7 @@ button.gt-l:hover{background:var(--navy-weak)}
 .modal-bg.center{align-items:center}
 .modal.small{width:min(480px,100%);height:auto;max-height:100%;overflow:auto}
 .cf{padding:18px 20px}.cf h2{font-size:18px}
+.md .katex{font-size:1.05em}.md .katex-display{margin:.6em 0;overflow-x:auto;overflow-y:hidden}.mathf{font-style:italic;font-family:"Times New Roman",serif}
 .ghf label{display:block;font-weight:600;margin-top:10px;margin-bottom:4px}
 .ghf label.chk{display:inline-flex;gap:6px;align-items:center;font-weight:500;margin:4px 12px 4px 0}
 .ghf input[type=text],.ghf input[type=password],.ghf textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--sheet);color:var(--ink);font:inherit;box-sizing:border-box}
@@ -282,6 +283,8 @@ button.gt-l:hover{background:var(--navy-weak)}
 </div></header>
 <main class="wrap" id="app"><div class="empty">기출문제 데이터를 불러오는 중입니다…</div></main>
 
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css">
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"></script>
 <script>
 /* ===== GitHub판 연결 계층 =====
    claude.ai의 저장소(db)·AI(sample)·파일저장(downloads)을 대신합니다.
@@ -1086,7 +1089,7 @@ ${qContext(q)}
 [수험생 답안]
 ${text.trim()? text : "(손글씨 답안 사진을 첨부했습니다. 사진 속 답안을 읽고 첨삭하세요.)"}
 
-다음 JSON 하나로만 답하세요. 모든 문장은 한국어로, 수험생이 바로 답안에 보강할 수 있게 구체적으로 쓰세요.
+다음 JSON 하나로만 답하세요. 모든 문장은 한국어로, 수험생이 바로 답안에 보강할 수 있게 구체적으로 쓰세요. 수식은 LaTeX($ 기호) 없이 일반 문자로 쓰세요(예: R², eᵢ, Σeᵢ=0).
 {
  "score": 0~100 정수 (이 답안을 실제 시험에 냈을 때의 득점률. 60 이상이 합격권),
  "grade": "A"|"B"|"C"|"D",
@@ -1148,7 +1151,7 @@ async function doExpl(id){
   if(!sample){ out.innerHTML=`<div class="redbox">해설서는 claude.ai에서 이 페이지를 열었을 때 만들 수 있습니다.</div>`; btn.disabled=false; return; }
   const sibs=R[q.k].qids.filter(x=>x!==id).slice(0,4).map(x=>`- 제${Q[x].r}회 ${Q[x].s}교시 ${Q[x].n}번: ${Q[x].t.split("\n")[0].slice(0,80)}`).join("\n");
   let att; try{ att=await withQImage(sample,id,null); }catch(e){ att={images:null,note:""}; }
-  const prompt=`당신은 품질관리기술사 수험서 저자입니다. 아래 기출문제의 해설서를 한국어로 쓰세요. KS·ISO 표준 번호와 공식은 정확히 쓰고, 확실하지 않은 수치는 쓰지 마세요.${att.note}
+  const prompt=`당신은 품질관리기술사 수험서 저자입니다. 아래 기출문제의 해설서를 한국어로 쓰세요. KS·ISO 표준 번호와 공식은 정확히 쓰고, 확실하지 않은 수치는 쓰지 마세요. 수식은 되도록 일반 문자로 쓰고(예: R², eᵢ, Σ(xᵢ−x̄)², σ/√n), 분수·적분처럼 복잡한 식만 $…$ 안에 LaTeX로 쓰세요.${att.note}
 ${qContext(q)}
 [같은 주제의 다른 기출]
 ${sibs||"- 없음"}
@@ -1462,9 +1465,20 @@ function figHtml(spec,n){
   return `<figure class="fig">${ok?`<div class="figbody${spec.type==="svg"?" figpaper":""}">${body}</div>`:`<div class="figfail">이 그림은 자동으로 그리지 못했습니다. 아래 이미지 검색으로 참고 그림을 찾아보세요.</div>`}<figcaption><b>그림 ${n}.</b> ${esc(spec.title||"")}${spec.caption?` <span class="muted">· ${esc(spec.caption)}</span>`:""}${links}</figcaption></figure>`;
 }
 
+// 수식: AI가 쓴 LaTeX($…$, $$…$$, \(…\), \[…\])를 KaTeX로 표시. KaTeX가 없으면 간단한 글자로.
+const GREEK={alpha:"α",beta:"β",gamma:"γ",delta:"δ",epsilon:"ε",theta:"θ",lambda:"λ",mu:"μ",pi:"π",rho:"ρ",sigma:"σ",tau:"τ",phi:"φ",chi:"χ",omega:"ω",Sigma:"Σ",Delta:"Δ",sum:"Σ",times:"×",cdot:"·",pm:"±",le:"≤",leq:"≤",ge:"≥",geq:"≥",ne:"≠",neq:"≠",approx:"≈",infty:"∞",sqrt:"√",rightarrow:"→",to:"→"};
+function mathHtml(tex,disp){
+  if(window.katex){ try{ return katex.renderToString(tex,{displayMode:disp,throwOnError:false,strict:"ignore",output:"html"}); }catch(e){} }
+  let t=esc(tex).replace(/\\(?:hat|bar|overline|tilde)\{([^}]*)\}/g,"$1̄").replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g,"($1)/($2)").replace(/\\([A-Za-z]+)/g,(m,w)=>GREEK[w]||w).replace(/[{}]/g,"");
+  t=t.replace(/_([\wα-ω]+)/g,"<sub>$1</sub>").replace(/\^([\wα-ω]+)/g,"<sup>$1</sup>");
+  return `<span class="mathf">${t}</span>`;
+}
 function mdHtml(src){
-  const blocks=[];
+  const blocks=[], maths=[];
   src=String(src||"").replace(/```([A-Za-z]*)[ \t]*\r?\n([\s\S]*?)```/g,(m,lang,body)=>{ blocks.push(body); return `\n@@BLK${blocks.length-1}@@\n`; });
+  const mk=(tex,disp)=>{ maths.push([tex.trim(),disp]); return `@@M${maths.length-1}@@`; };
+  src=src.replace(/\$\$([\s\S]+?)\$\$/g,(m,t)=>mk(t,true)).replace(/\\\[([\s\S]+?)\\\]/g,(m,t)=>mk(t,true))
+         .replace(/\\\((.+?)\\\)/g,(m,t)=>mk(t,false)).replace(/\$(?![\s$])([^$\n]+?)(?<![\s\\])\$(?!\d)/g,(m,t)=>mk(t,false));
   src=src.replace(/```[A-Za-z]*[\s\S]*$/,"\n@@BLKP@@\n"); // 스트리밍 중 아직 닫히지 않은 그림
   const lines=src.split("\n"); let h="", inList=false, tbl=null, figN=0;
   const inl=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b class="hlx">$1</b>').replace(/`(.+?)`/g,"<code>$1</code>");
@@ -1486,7 +1500,8 @@ function mdHtml(src){
     closeL();
     if(t) h+=`<p>${inl(ln)}</p>`;
   }
-  closeL(); flushT(); return h;
+  closeL(); flushT();
+  return maths.length ? h.replace(/@@M(\d+)@@/g,(m,i)=>maths[+i]?mathHtml(maths[+i][0],maths[+i][1]):m) : h;
 }
 
 /* ---------------- render: 학습계획 ---------------- */
