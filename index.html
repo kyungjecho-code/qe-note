@@ -443,13 +443,39 @@ function pickModel(list){
 }
 function b64of(blob){ return new Promise((res,rej)=>{ const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]); fr.onerror=rej; fr.readAsDataURL(blob); }); }
 const asText=input=>Array.isArray(input)? input.map(m=>(m.role==="assistant"?"[이전 AI 답변]\n":"")+m.content).join("\n\n") : String(input);
-async function gemini(input,opts,json){
-  if(!cfg.model){ try{ cfg.model=pickModel(await gemModels(cfg.gkey)); saveCfg(cfg); }catch(e){ cfg.model="gemini-flash-latest"; } }
+// 시도할 모델 순서: 설정 모델 → 다른 안정판 Flash(최신순) → flash-latest → Flash-Lite
+async function gemCandidates(){
+  let list=cfg.models;
+  if(!list||!list.length||Date.now()-(cfg.modelsAt||0)>7*864e5){ try{ list=await gemModels(cfg.gkey); cfg.models=list; cfg.modelsAt=Date.now(); saveCfg(cfg); }catch(e){ list=list||[]; } }
+  const ver=re=>list.map(n=>[n,re.exec(n)]).filter(x=>x[1]).sort((a,b)=>parseFloat(b[1][1])-parseFloat(a[1][1])).map(x=>x[0]);
+  const order=[cfg.model||pickModel(list), ...ver(/^gemini-(\d+(?:\.\d+)?)-flash$/), ...(list.includes("gemini-flash-latest")?["gemini-flash-latest"]:[]), ...ver(/^gemini-(\d+(?:\.\d+)?)-flash-lite$/)];
+  return [...new Set(order.filter(Boolean))].slice(0,4);
+}
+async function geminiAuto(input,opts,json){
+  const cands=await gemCandidates(); let last=null;
+  for(const m of cands){
+    for(let k=0;k<2;k++){
+      try{
+        const r=await gemini(input,opts,json,m);
+        if(m!==cfg.model){ cfg.model=m; saveCfg(cfg); say("Gemini 모델을 "+m+"(으)로 바꿔 처리했습니다"); }
+        return r;
+      }catch(e){
+        if(e.name==="AbortError") throw e;
+        e.model=m; last=e; const s=e.status;
+        if(s===400&&/API key|API_KEY/i.test(e.message)||s===401||s===403||s===0) throw e;   // 키·연결 문제는 다른 모델로도 안 됨
+        if((s>=500||e.empty)&&k===0){ await sleep(3000); continue; }                          // 과부하·빈 답: 3초 뒤 한 번 더
+        break;                                                                                // 429·404 등: 다음 모델로
+      }
+    }
+  }
+  throw last||new Error("Gemini 모델을 찾지 못했습니다");
+}
+async function gemini(input,opts,json,model){
   const parts=[{text:asText(input)}];
   for(const b of (opts.images||[])) parts.push({inline_data:{mime_type:b.type||"image/png",data:await b64of(b)}});
   const body={contents:[{role:"user",parts}],generationConfig:json?{responseMimeType:"application/json"}:{}};
   let r;
-  try{ r=await fetch(GAPI+"/models/"+encodeURIComponent(cfg.model)+":streamGenerateContent?alt=sse",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":cfg.gkey},body:JSON.stringify(body),signal:opts.signal}); }
+  try{ r=await fetch(GAPI+"/models/"+encodeURIComponent(model)+":streamGenerateContent?alt=sse",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":cfg.gkey},body:JSON.stringify(body),signal:opts.signal}); }
   catch(e){ if(e.name==="AbortError") throw e; const err=new Error("Gemini에 연결하지 못했습니다"); err.status=0; throw err; }
   if(!r.ok){ let m=""; try{ m=(await r.json()).error.message; }catch(e){} const err=new Error(m||("HTTP "+r.status)); err.status=r.status; throw err; }
   const rd=r.body.getReader(), dec=new TextDecoder(); let buf="", acc="", why="";
@@ -457,21 +483,25 @@ async function gemini(input,opts,json){
     if(j.error){ const err=new Error(j.error.message||"Gemini 오류"); err.status=j.error.code||500; throw err; }
     if(j.promptFeedback&&j.promptFeedback.blockReason) why="요청이 차단되었습니다("+j.promptFeedback.blockReason+")";
     const c=j.candidates&&j.candidates[0]; if(!c) return;
-    if(c.finishReason&&/SAFETY|RECITATION|BLOCKLIST|PROHIBITED/.test(c.finishReason)) why="응답이 중단되었습니다("+c.finishReason+")";
+    if(c.finishReason&&c.finishReason!=="STOP") why="응답이 중단되었습니다("+c.finishReason+")";
     for(const p of ((c.content&&c.content.parts)||[])) if(p.text&&!p.thought) acc+=p.text;
     if(!json&&opts.onText&&acc) opts.onText({text:acc,delta:""}); };
   for(;;){ const {done,value}=await rd.read(); if(done) break; buf+=dec.decode(value,{stream:true}); let i; while((i=buf.indexOf("\n"))>=0){ line(buf.slice(0,i)); buf=buf.slice(i+1); } }
   if(buf) line(buf);
-  if(!acc.trim()){ const err=new Error(why||"Gemini가 빈 답을 보냈습니다"); err.status=500; throw err; }
+  if(!acc.trim()){ const err=new Error(why||"Gemini가 빈 답을 보냈습니다"); err.status=200; err.empty=true; throw err; }
   return {text:acc,truncated:false};
 }
 function gemReason(e){
-  const s=e.status, m=String(e.message||"");
+  const s=e.status, m=String(e.message||""), d=" [모델 "+(e.model||cfg.model||"?")+" · 코드 "+s+" · "+m.slice(0,160)+"]";
+  return gemReason0(e,s,m)+d;
+}
+function gemReason0(e,s,m){
   if(s===429||/quota|RESOURCE_EXHAUSTED|rate/i.test(m)) return "Gemini 무료 사용량을 모두 썼습니다. 잠시 뒤(하루 한도면 내일) 다시 자동으로 쓸 수 있습니다.";
   if(s===400&&/API key|API_KEY/i.test(m) || s===401 || s===403) return "Gemini API 키가 맞지 않거나 사용이 막혔습니다. 설정에서 키를 확인하세요.";
-  if(s===404) return "설정한 Gemini 모델("+cfg.model+")을 찾지 못했습니다. 설정에서 모델을 비워 두면 자동으로 고릅니다.";
+  if(e.empty) return "Gemini가 답을 끝까지 주지 않았습니다. 다시 시도하거나 아래 방법으로 진행하세요.";
+  if(s===404) return "Gemini 모델을 찾지 못했습니다. 설정에서 모델 칸을 비워 두면 자동으로 고릅니다.";
   if(s===0) return "Gemini에 연결하지 못했습니다(인터넷 연결 확인).";
-  if(s===503||s===500) return "Gemini 서버가 바쁩니다. 잠시 뒤 다시 시도하거나 아래 방법으로 진행하세요.";
+  if(s>=500) return "Gemini 무료 모델들이 모두 붐빕니다(여러 모델로 다시 시도함). 몇 분 뒤 'Gemini로 다시 시도'를 누르거나 아래 방법으로 진행하세요.";
   return "Gemini 응답 오류: "+m;
 }
 function parseJSONloose(t){
@@ -483,8 +513,8 @@ function parseJSONloose(t){
 async function run(input,opts,json){
   opts=opts||{};
   if(cfg.ai!=="manual" && cfg.gkey){
-    try{ return await gemini(input,opts,json); }
-    catch(e){ if(e.name==="AbortError") throw e; return manual(input,opts.images||[],json,gemReason(e)); }
+    try{ return await geminiAuto(input,opts,json); }
+    catch(e){ if(e.name==="AbortError") throw e; return manual(input,opts.images||[],json,gemReason(e),()=>run(input,opts,json)); }
   }
   return manual(input,opts.images||[],json, cfg.ai==="manual"?"설정에서 '무료 AI 채팅에 직접 붙여넣기'를 선택했습니다.":"Gemini API 키가 없어 무료 AI 채팅으로 진행합니다. 설정에서 키를 넣으면 자동으로 처리됩니다.");
 }
@@ -505,7 +535,7 @@ async function toPng(blob){
   return await new Promise(r=>c.toBlob(r,"image/png"));
 }
 function closeGhm(){ const m=document.getElementById("ghm"); if(m){ m.remove(); document.body.style.overflow=""; } }
-function manual(input,images,json,reason){
+function manual(input,images,json,reason,retry){
   let text=asText(input);
   text+= json ? "\n\n(설명 없이 위 JSON만 출력하세요.)" : "\n\n(마크다운 원문으로 답하세요. ```fig 코드블록도 그대로 출력하세요.)";
   if(images.length) text="※ 이미지 "+images.length+"장을 함께 첨부합니다. 첫 번째 이미지는 문제지 원문"+(images.length>1?", 마지막 이미지는 수험생 손글씨 답안 사진":"")+"입니다.\n\n"+text;
@@ -526,7 +556,7 @@ function manual(input,images,json,reason){
           <textarea id="ghmA" rows="8" style="width:100%;margin-top:6px" placeholder="${json?"AI 답변 전체를 붙여넣으세요 (JSON 부분은 자동으로 찾습니다)":"AI 답변 전체를 붙여넣으세요"}"></textarea></li>
       </ol>
       <div class="small" id="ghmS" role="status" style="min-height:1.4em;color:var(--pen)"></div>
-      <div class="row" style="margin-top:8px"><span class="sp"></span><button class="btn" data-no>취소</button><button class="btn pen" data-ok>이 답변으로 저장</button></div>
+      <div class="row" style="margin-top:8px">${retry?`<button class="btn" data-rt>Gemini로 다시 시도</button>`:""}<span class="sp"></span><button class="btn" data-no>취소</button><button class="btn pen" data-ok>이 답변으로 저장</button></div>
     </div></div>`;
     const st=m=>{ bg.querySelector("#ghmS").textContent=m; };
     let fin=false; const done=(ok,v)=>{ if(fin) return; fin=true; closeGhm(); document.removeEventListener("keydown",onKey); ok?resolve(v):reject(Object.assign(new Error("직접 붙여넣기를 취소했습니다"),{code:"cancelled"})); };
@@ -535,6 +565,7 @@ function manual(input,images,json,reason){
     bg.addEventListener("click",async e=>{
       const t=e.target;
       if(t===bg||t.closest("[data-no]")) return done(false);
+      if(t.closest("[data-rt]")){ fin=true; closeGhm(); document.removeEventListener("keydown",onKey); say("Gemini로 다시 시도합니다…"); retry().then(resolve,reject); return; }
       if(t.closest("[data-cp]")){ st(await copyText(text)?"요청문을 복사했습니다. AI 채팅에 붙여넣으세요.":"복사하지 못했습니다. '요청문 보기'에서 직접 선택해 복사하세요."); return; }
       const ci=t.closest("[data-ci]"); if(ci){ try{ const p=await toPng(images[+ci.dataset.ci]); await navigator.clipboard.write([new ClipboardItem({"image/png":p})]); st("이미지를 복사했습니다. AI 채팅에 붙여넣으세요."); }catch(x){ st("이 브라우저에서는 이미지 복사가 안 됩니다. '저장'으로 파일을 받아 첨부하세요."); } return; }
       const si=t.closest("[data-si]"); if(si){ const b=images[+si.dataset.si]; download("첨부이미지_"+(+si.dataset.si+1)+(b.type==="image/jpeg"?".jpg":".png"),b); return; }
@@ -597,7 +628,7 @@ function settings(first){
       st("GitHub 연결을 확인하는 중…");
       try{ const r=await gh("/repos/"+c.repo,{token:c.token}); if(r.permissions && !r.permissions.push) return st("이 토큰은 읽기만 됩니다. Contents 권한을 'Read and write'로 만들어 주세요.",true); }
       catch(x){ return st(x.status===401?"토큰이 맞지 않거나 만료되었습니다.":x.status===404?"저장소를 찾지 못했습니다. 저장소 이름과 토큰의 저장소 선택을 확인하세요.":"GitHub 연결 실패: "+x.message,true); }
-      if(c.gkey){ st("Gemini 키를 확인하는 중…"); try{ const l=await gemModels(c.gkey); if(!c.model||!l.includes(c.model)) c.model=pickModel(l); }catch(x){ return st("Gemini 키를 확인하세요: "+x.message+" (키 없이 쓰려면 칸을 비우세요)",true); } }
+      if(c.gkey){ st("Gemini 키를 확인하는 중…"); try{ const l=await gemModels(c.gkey); if(!c.model||!l.includes(c.model)) c.model=pickModel(l); c.models=l; c.modelsAt=Date.now(); }catch(x){ return st("Gemini 키를 확인하세요: "+x.message+" (키 없이 쓰려면 칸을 비우세요)",true); } }
       saveCfg(c); st("저장했습니다. 다시 불러옵니다…"); setTimeout(()=>location.reload(),400);
     }
   });
