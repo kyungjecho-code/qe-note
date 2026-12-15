@@ -452,8 +452,8 @@ async function gemCandidates(){
   return [...new Set(order.filter(Boolean))].slice(0,4);
 }
 async function geminiAuto(input,opts,json){
-  const cands=await gemCandidates(); let last=null;
-  for(const m of cands){
+  let cands=await gemCandidates(), last=null, tmo=0;
+  for(let ci=0;ci<cands.length;ci++){ const m=cands[ci];
     for(let k=0;k<2;k++){
       try{
         const r=await gemini(input,opts,json,m);
@@ -463,6 +463,7 @@ async function geminiAuto(input,opts,json){
         if(e.name==="AbortError") throw e;
         e.model=m; last=e; const s=e.status;
         if(s===400&&/API key|API_KEY/i.test(e.message)||s===401||s===403||s===0) throw e;   // 키·연결 문제는 다른 모델로도 안 됨
+        if(s===504){ if(++tmo>=2) throw e; const lite=cands.findIndex((x,i)=>i>ci&&/lite/.test(x)); if(lite>ci+1){ cands=[...cands.slice(0,ci+1),cands[lite],...cands.slice(ci+1).filter((x,i)=>i+ci+1!==lite)]; } break; }  // 너무 느림: 빠른 Lite 모델로
         if((s>=500||e.empty)&&k===0){ await sleep(3000); continue; }                          // 과부하·빈 답: 3초 뒤 한 번 더
         break;                                                                                // 429·404 등: 다음 모델로
       }
@@ -474,8 +475,20 @@ async function gemini(input,opts,json,model){
   const parts=[{text:asText(input)}];
   for(const b of (opts.images||[])) parts.push({inline_data:{mime_type:b.type||"image/png",data:await b64of(b)}});
   const body={contents:[{role:"user",parts}],generationConfig:json?{responseMimeType:"application/json"}:{}};
+  const T=Object.assign({first:150000,idle:60000},window.GH_TMO||{});
+  const ac=new AbortController(); let timedOut=0, tmr=null, gotText=false; const t0=Date.now();
+  if(opts.signal){ if(opts.signal.aborted) ac.abort(); else opts.signal.addEventListener("abort",()=>ac.abort(),{once:true}); }
+  const arm=ms=>{ clearTimeout(tmr); tmr=setTimeout(()=>{ timedOut=ms; ac.abort(); },ms); };
+  const prog=(!json&&opts.onText)?setInterval(()=>{ if(!gotText) opts.onText({text:"*Gemini("+model+")가 답을 준비하는 중입니다… "+Math.round((Date.now()-t0)/1000)+"초 · 해설서는 보통 1~3분 걸립니다.*",delta:""}); },1000):null;
+  const cleanup=()=>{ clearTimeout(tmr); if(prog) clearInterval(prog); };
+  const tmoErr=()=>{ const err=new Error("Gemini("+model+")가 "+Math.round(timedOut/1000)+"초 동안 응답하지 않았습니다"); err.status=504; return err; };
+  arm(T.first);
+  try{ return await geminiStream(); }
+  catch(e){ if(timedOut&&!(opts.signal&&opts.signal.aborted)) throw tmoErr(); throw e; }
+  finally{ cleanup(); }
+  async function geminiStream(){
   let r;
-  try{ r=await fetch(GAPI+"/models/"+encodeURIComponent(model)+":streamGenerateContent?alt=sse",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":cfg.gkey},body:JSON.stringify(body),signal:opts.signal}); }
+  try{ r=await fetch(GAPI+"/models/"+encodeURIComponent(model)+":streamGenerateContent?alt=sse",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":cfg.gkey},body:JSON.stringify(body),signal:ac.signal}); }
   catch(e){ if(e.name==="AbortError") throw e; const err=new Error("Gemini에 연결하지 못했습니다"); err.status=0; throw err; }
   if(!r.ok){ let m=""; try{ m=(await r.json()).error.message; }catch(e){} const err=new Error(m||("HTTP "+r.status)); err.status=r.status; throw err; }
   const rd=r.body.getReader(), dec=new TextDecoder(); let buf="", acc="", why="";
@@ -484,12 +497,13 @@ async function gemini(input,opts,json,model){
     if(j.promptFeedback&&j.promptFeedback.blockReason) why="요청이 차단되었습니다("+j.promptFeedback.blockReason+")";
     const c=j.candidates&&j.candidates[0]; if(!c) return;
     if(c.finishReason&&c.finishReason!=="STOP") why="응답이 중단되었습니다("+c.finishReason+")";
-    for(const p of ((c.content&&c.content.parts)||[])) if(p.text&&!p.thought) acc+=p.text;
+    for(const p of ((c.content&&c.content.parts)||[])) if(p.text&&!p.thought){ acc+=p.text; gotText=true; }
     if(!json&&opts.onText&&acc) opts.onText({text:acc,delta:""}); };
-  for(;;){ const {done,value}=await rd.read(); if(done) break; buf+=dec.decode(value,{stream:true}); let i; while((i=buf.indexOf("\n"))>=0){ line(buf.slice(0,i)); buf=buf.slice(i+1); } }
+  for(;;){ const {done,value}=await rd.read(); if(done) break; arm(T.idle); buf+=dec.decode(value,{stream:true}); let i; while((i=buf.indexOf("\n"))>=0){ line(buf.slice(0,i)); buf=buf.slice(i+1); } }
   if(buf) line(buf);
   if(!acc.trim()){ const err=new Error(why||"Gemini가 빈 답을 보냈습니다"); err.status=200; err.empty=true; throw err; }
   return {text:acc,truncated:false};
+  }
 }
 function gemReason(e){
   const s=e.status, m=String(e.message||""), d=" [모델 "+(e.model||cfg.model||"?")+" · 코드 "+s+" · "+m.slice(0,160)+"]";
@@ -501,6 +515,7 @@ function gemReason0(e,s,m){
   if(e.empty) return "Gemini가 답을 끝까지 주지 않았습니다. 다시 시도하거나 아래 방법으로 진행하세요.";
   if(s===404) return "Gemini 모델을 찾지 못했습니다. 설정에서 모델 칸을 비워 두면 자동으로 고릅니다.";
   if(s===0) return "Gemini에 연결하지 못했습니다(인터넷 연결 확인).";
+  if(s===504) return "Gemini가 너무 오래 응답하지 않았습니다(빠른 모델로도 시도함). 'Gemini로 다시 시도'를 누르거나 아래 방법으로 진행하세요.";
   if(s>=500) return "Gemini 무료 모델들이 모두 붐빕니다(여러 모델로 다시 시도함). 몇 분 뒤 'Gemini로 다시 시도'를 누르거나 아래 방법으로 진행하세요.";
   return "Gemini 응답 오류: "+m;
 }
