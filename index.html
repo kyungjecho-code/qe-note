@@ -258,6 +258,15 @@ button.gt-l:hover{background:var(--navy-weak)}
 .modal-bg.center{align-items:center}
 .modal.small{width:min(480px,100%);height:auto;max-height:100%;overflow:auto}
 .cf{padding:18px 20px}.cf h2{font-size:18px}
+.hw-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--sheet2);position:sticky;top:0;z-index:3}
+.hw-tools .btn,.sheet-bar .seg .btn{padding:6px 10px}
+.hw-dot{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--ink);vertical-align:middle}
+.hw-fg{display:inline-flex;gap:6px;align-items:center}
+.hw-pages{display:flex;flex-direction:column;gap:14px;padding:14px;background:var(--sheet2);align-items:center}
+.hw-page{position:relative;width:100%;max-width:860px;box-shadow:0 1px 4px rgba(0,0,0,.18);border-radius:2px;background:#fff}
+.hw-page canvas{display:block;width:100%;border-radius:2px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.hw-clr{position:absolute;bottom:8px;right:8px;font-size:12px;padding:3px 8px;border:1px solid #d5dce5;border-radius:5px;background:rgba(255,255,255,.9);color:#5d6878;cursor:pointer}
+.hw-foot{padding:8px 10px;border-top:1px solid var(--line)}
 .md .katex{font-size:1.05em}.md .katex-display{margin:.6em 0;overflow-x:auto;overflow-y:hidden}.mathf{font-style:italic;font-family:"Times New Roman",serif}
 .ghf label{display:block;font-weight:600;margin-top:10px;margin-bottom:4px}
 .ghf label.chk{display:inline-flex;gap:6px;align-items:center;font-weight:500;margin:4px 12px 4px 0}
@@ -716,7 +725,7 @@ async function cloudInit(){
   Cloud.state="db";
 }
 const EP=()=>S.settings.epoch||0;
-function wipeLocal(){ S.answers={}; S.days={}; }
+function wipeLocal(){ S.answers={}; S.days={}; hwClearAll(); }
 // 다른 기기(아이패드 등)에서 바뀐 내용을 반영. 여기서는 쓰기를 하지 않음.
 function applyRemote(snap){
   let changed=false; Cloud.ids=new Set(snap.docs.map(d=>d.id));
@@ -729,6 +738,9 @@ function applyRemote(snap){
       else if((v.u||0)>(S.settings.u||0)){ S.settings=v; changed=true; }
     } else if(d.id==="days"){
       const m=v.m||{}; for(const k in m){ const x=m[k]; if((x.u||0)<EP()) continue; if(!S.days[k] || (x.u||0)>(S.days[k].u||0)){ S.days[k]=x; changed=true; } }
+    } else if(d.id.startsWith("h_")){
+      const k=d.id.slice(2); if((v.u||0)<EP()||hwPending(k)) continue;
+      if(!HW[k] || (v.u||0)>(HW[k].u||0)){ HW[k]=v; HWDEC.delete(k); hwPut(k,v); changed=true; }
     } else if(d.id.startsWith("a_")){
       const qid=d.id.slice(2), loc=S.answers[qid];
       if((v.u||0)<EP()) continue;
@@ -742,6 +754,7 @@ function pushLocal(snap){
   const rv={}; snap.docs.forEach(d=>{ const x=d.data()||{}; rv[d.id]=x.u||0; });
   for(const qid in S.answers){ const a=S.answers[qid]; if(!a.u || a.u<EP()) continue; if(!(("a_"+qid) in rv) || a.u>rv["a_"+qid]) cloudWrite("a_"+qid); }
   if(S.settings.u && (!("settings" in rv) || S.settings.u>rv.settings)) cloudWrite("settings");
+  for(const k in HW){ const v=HW[k]; if(!v.u||v.u<EP()) continue; if(!(("h_"+k) in rv) || v.u>rv["h_"+k]) cloudWrite("h_"+k); }
   const dd=snap.docs.find(d=>d.id==="days"), rm=(dd&&dd.data()&&dd.data().m)||{};
   if(Object.keys(S.days).some(k=>!rm[k] || (S.days[k].u||0)>(rm[k].u||0))) cloudWrite("days");
 }
@@ -760,7 +773,7 @@ function confirmBox(o){
   });
 }
 async function saveBackup(){
-  const data=JSON.stringify({app:"qe-note",v:1,exportedAt:new Date().toISOString(),...S},null,1);
+  const data=JSON.stringify({app:"qe-note",v:1,exportedAt:new Date().toISOString(),...S,hw:HW});
   let dl=null; try{ dl=await window.claude?.use?.("downloads"); }catch(e){}
   if(!dl){ toast("이 환경에서는 파일 저장을 쓸 수 없습니다"); return false; }
   try{ await dl.save({filename:"기술사_학습노트_백업_"+todayStr()+".json",data}); }catch(e){ toast("저장하지 않았습니다"); return false; }
@@ -797,7 +810,7 @@ async function askReset(){
 }
 async function doReset(){
   const now=Date.now(), t=todayStr();
-  const oldIds=[...(Cloud.ids||[])].filter(x=>x.startsWith("a_"));
+  const oldIds=[...(Cloud.ids||[])].filter(x=>x.startsWith("a_")||x.startsWith("h_"));
   wipeLocal(); S.settings={start:t, epoch:now, u:now};
   ui.note=null; ui.sub="answer"; ui.f={ch:"",area:"",row:"",years:[],rounds:[],ses:[],type:"",status:"",kw:"",sort:"hot"};
   lsSave(); cloudWrite("settings"); cloudWrite("days");
@@ -808,6 +821,7 @@ async function doReset(){
 function docData(key){
   if(key==="settings") return S.settings;
   if(key==="days") return { m:S.days, u:Date.now() };
+  if(key.startsWith("h_")) return HW[key.slice(2)];
   return S.answers[key.slice(2)];
 }
 function cloudWrite(key){
@@ -827,11 +841,11 @@ function bumpDay(field,n=1){ const t=todayStr(); const d=S.days[t]||(S.days[t]={
 /* ---------------- helpers on data ---------------- */
 const chName = c => D.chapters[c];
 const rowLabel = r => r.topic + (r.ext ? " · "+r.ext : "");
-const status = id => { const a=S.answers[id]; if(!a || !(a.text||"").trim() && !a.img && !(a.sd&&a.sd.length)) return "none"; return (a.reviews&&a.reviews.length) ? "rev" : "draft"; };
+const status = id => { const a=S.answers[id]; if(!a || !(a.text||"").trim() && !a.img && !(a.hw&&a.hw.k) && !(a.sd&&a.sd.length)) return "none"; return (a.reviews&&a.reviews.length) ? "rev" : "draft"; };
 const lastScore = id => { const a=S.answers[id]; return a && a.reviews && a.reviews.length ? a.reviews[a.reviews.length-1].score : null; };
 function hotTag(r){ return r.count>=4 ? `<span class="tag t-hot">빈출 ${r.count}회</span>` : `<span class="tag t-gray">${r.count}회</span>`; }
 function typeTag(q){ return q.ty==="calc" ? `<span class="tag t-calc">계산</span>` : `<span class="tag t-desc">서술</span>`; }
-function stTag(id){ const s=status(id); if(s==="rev") return `<span class="tag t-ok">첨삭 ${lastScore(id)}점</span>`; if(s==="draft") return `<span class="tag t-hot">${(S.answers[id].text||"").trim()?"작성":"학습"}</span>`; return `<span class="tag t-gray">미작성</span>`; }
+function stTag(id){ const s=status(id); if(s==="rev") return `<span class="tag t-ok">첨삭 ${lastScore(id)}점</span>`; if(s==="draft") return `<span class="tag t-hot">${(S.answers[id].text||"").trim()||hwHas(id)?"작성":"학습"}</span>`; return `<span class="tag t-gray">미작성</span>`; }
 
 /* ---------------- 학습계획: 출제빈도 순 ---------------- */
 function planOrder(){
@@ -998,12 +1012,13 @@ function viewNote(){
   const target=q.p===10?9:22;
   const tabs=[["answer","내 답안"],["review",`첨삭${a.reviews&&a.reviews.length?" ("+a.reviews.length+")":""}`],["expl","해설서"],["sib",`같은 주제 기출 (${sibs.length})`]];
   let body="";
-  if(ui.sub==="answer") body=`
+  if(ui.sub==="answer" && hwOn()) body=hwBody(id,q,a,target);
+  else if(ui.sub==="answer") body=`
     <div class="sheet-wrap">
       <div class="sheet-bar">
         <button class="btn" id="tmBtn">${ui.tmOn?"타이머 정지":"타이머 시작"}</button>
         <span class="timer num" id="tm">00:00</span><span class="small muted">권장 ${target}분</span>
-        <span class="sp"></span>
+        <span class="sp"></span>${hwModeSeg(false)}
         <button class="btn" id="tplBtn">답안 구조 넣기</button>
         <span class="small muted num" id="cnt"></span>
       </div>
@@ -1014,7 +1029,7 @@ function viewNote(){
       <button class="btn pen" id="revBtn">AI 첨삭 받기</button>
       <label class="btn" for="img" style="display:inline-flex;gap:6px;align-items:center">손글씨 사진 첨부</label>
       <input type="file" id="img" accept="image/*" hidden>
-      <span class="small muted" id="imgName">${a.img?"사진 답안 첨삭 기록 있음":""}</span>
+      <span class="small muted" id="imgName">${a.img?"사진 답안 첨삭 기록 있음":""}${hwHas(id)?" · 펜슬 답안 "+hwPages(id)+"쪽 있음":""}</span>
       <span class="sp"></span><span class="small muted">${a.u?"마지막 저장 "+new Date(a.u).toLocaleString("ko-KR"):"저장 전"}</span>
     </div>
     <div id="revOut"></div>`;
@@ -1042,6 +1057,8 @@ let tmInt=null, tmStart=0, tmAcc=0;
 function bindNote(){
   document.querySelectorAll("[data-sub]").forEach(b=>b.onclick=()=>{ ui.sub=b.dataset.sub; render(); });
   const id=ui.note; if(!id||!Q[id]) return; const q=Q[id];
+  document.querySelectorAll("[data-hwmode]").forEach(b=>b.onclick=()=>{ hwFlush(); localStorage.setItem("qe-hw-mode",b.dataset.hwmode); render(); });
+  if($("#hwPages")) hwMount(id,q);
   const ta=$("#ans");
   if(ta){
     const upd=()=>{ $("#cnt").textContent=ta.value.replace(/\s/g,"").length+"자"; };
@@ -1052,13 +1069,16 @@ function bindNote(){
     $("#saveBtn").onclick=()=>{ const b=sdCount(id); doSave(id,ta.value,true); if(sdCount(id)>b) render(); afterStudy(id,b); };
     $("#revBtn").onclick=()=>doReview(id);
     $("#img").onchange=e=>{ const f=e.target.files[0]; ui.img=f||null; $("#imgName").textContent=f?("첨부: "+f.name+" · AI 첨삭 받기를 누르세요"):""; };
-    const tb=$("#tmBtn"); tickTimer(q);
-    tb.onclick=()=>{ if(ui.tmOn){ tmAcc+=Date.now()-tmStart; ui.tmOn=false; clearInterval(tmInt); bumpDay("sec",Math.round((Date.now()-tmStart)/1000)); } else { tmStart=Date.now(); ui.tmOn=true; tmInt=setInterval(()=>tickTimer(q),1000); } tb.textContent=ui.tmOn?"타이머 정지":"타이머 시작"; tickTimer(q); };
-    if(ui.tmOn){ clearInterval(tmInt); tmInt=setInterval(()=>tickTimer(q),1000); }
+    bindTimer(q);
   }
   const eb=$("#explBtn"); if(eb) eb.onclick=()=>doExpl(id);
   $("#anBtn").onclick=()=>openAnal(id,false);
   $("#markBtn").onclick=()=>{ if(!markStudy(id)){ openAnal(id,false); toast("오늘 이미 학습으로 기록된 문항입니다"); return; } saveAnswer(id); bumpDay("e"); render(); openAnal(id,true); };
+}
+function bindTimer(q){
+  const tb=$("#tmBtn"); if(!tb) return; tickTimer(q);
+  tb.onclick=()=>{ if(ui.tmOn){ tmAcc+=Date.now()-tmStart; ui.tmOn=false; clearInterval(tmInt); bumpDay("sec",Math.round((Date.now()-tmStart)/1000)); } else { tmStart=Date.now(); ui.tmOn=true; tmInt=setInterval(()=>tickTimer(q),1000); } tb.textContent=ui.tmOn?"타이머 정지":"타이머 시작"; tickTimer(q); };
+  if(ui.tmOn){ clearInterval(tmInt); tmInt=setInterval(()=>tickTimer(q),1000); }
 }
 function tickTimer(q){ const el=$("#tm"); if(!el) return; const ms=tmAcc+(ui.tmOn?Date.now()-tmStart:0); const s=Math.floor(ms/1000); el.textContent=String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0"); el.classList.toggle("over", s> (q.p===10?9:22)*60); }
 function doSave(id,text,notify){
@@ -1072,6 +1092,198 @@ function doSave(id,text,notify){
   if(notify) toast("답안을 저장했습니다");
 }
 
+/* ---------------- 손글씨 답안지 (Apple Pencil) ----------------
+   쪽마다 획(벡터)으로 저장: 문서 h_<문항>_<쪽>. 좌표는 2000×2828(A4 비율), 압력 0~15, 차분+가변길이 문자 인코딩. */
+const HW={}, HWDEC=new Map();
+const HWW=2000, HWH=2828, HW_MAXP=4, HW_LIM=230000;
+const HWCOL=["#161d2e","#1f4fbf","#c8321f"], HWWID=[4,6,9], HWCOLN=["검정","파랑","빨강"], HWWIDN=["가늘게","보통","굵게"];
+const HWS={tool:"pen",col:0,wid:1,finger:localStorage.getItem("qe-hw-finger")==="1",drawing:false,last:0,undo:[],redo:[],qid:null,t:{}};
+const B64A="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", B64I={}; [...B64A].forEach((c,i)=>{ B64I[c]=i; });
+function hwEncN(n,o){ let z=n<0?-n*2-1:n*2; while(z>=32){ o.push(B64A[32+(z%32)]); z=Math.floor(z/32); } o.push(B64A[z]); }
+function hwEnc(pts){ const o=[]; let px=0,py=0,pp=0; for(const q of pts){ hwEncN(q[0]-px,o); hwEncN(q[1]-py,o); hwEncN(q[2]-pp,o); px=q[0]; py=q[1]; pp=q[2]; } return o.join(""); }
+function hwDec(s){ const v=[]; let z=0,sh=1; for(let i=0;i<s.length;i++){ const k=B64I[s[i]]; if(k===undefined) continue; if(k>=32){ z+=(k-32)*sh; sh*=32; } else { z+=k*sh; v.push(z%2?-(z+1)/2:z/2); z=0; sh=1; } }
+  const pts=[]; let x=0,y=0,p=0; for(let i=0;i+2<v.length;i+=3){ x+=v[i]; y+=v[i+1]; p+=v[i+2]; pts.push([x,y,p]); } return pts; }
+const hwKey=(q,p)=>q+"_"+p;
+function hwStrokes(k){ if(!HWDEC.has(k)){ const pg=HW[k]; HWDEC.set(k,((pg&&pg.s)||[]).map(s=>({c:s.c|0,w:s.w|0,pts:hwDec(String(s.d||""))}))); } return HWDEC.get(k); }
+function hwSer(k,qid,p){ return {q:qid,p,s:hwStrokes(k).map(s=>({c:s.c,w:s.w,d:hwEnc(s.pts)})),u:Date.now()}; }
+const hwPages=qid=>{ const a=S.answers[qid]; return Math.max(1,Math.min(HW_MAXP,(a&&a.hw&&a.hw.n)||1)); };
+function hwCount(qid){ let n=0; for(let p=0;p<hwPages(qid);p++) n+=hwStrokes(hwKey(qid,p)).length; return n; }
+const hwHas=qid=>{ const a=S.answers[qid]; return !!(a&&a.hw&&a.hw.k); };
+function hwOn(){ const m=localStorage.getItem("qe-hw-mode"); if(m) return m==="hw"; return navigator.maxTouchPoints>1 && /iPad|Macintosh/.test(navigator.userAgent); }
+const hwPending=k=>!!HWS.t[k];
+/* 기기 보관(IndexedDB) — 안 되면 계정 저장만 사용 */
+const HWDB={db:null};
+function hwIdb(){ return new Promise(res=>{ try{ const r=indexedDB.open("qe-hw",1); r.onupgradeneeded=()=>r.result.createObjectStore("p"); r.onsuccess=()=>res(r.result); r.onerror=()=>res(null); }catch(e){ res(null); } }); }
+async function hwLoadAll(){
+  HWDB.db=await Promise.race([hwIdb(),new Promise(r=>setTimeout(()=>r(null),1500))]); if(!HWDB.db) return;
+  await Promise.race([new Promise(res=>{ try{ const rq=HWDB.db.transaction("p").objectStore("p").openCursor();
+    rq.onsuccess=()=>{ const c=rq.result; if(c){ const v=c.value; if(v && (v.u||0)>=EP() && (!HW[c.key]||(v.u||0)>(HW[c.key].u||0))){ HW[c.key]=v; HWDEC.delete(c.key); } c.continue(); } else res(); };
+    rq.onerror=()=>res(); }catch(e){ res(); } }), new Promise(r=>setTimeout(r,3000))]);
+}
+function hwPut(k,v){ if(!HWDB.db) return; try{ const st=HWDB.db.transaction("p","readwrite").objectStore("p"); v?st.put(v,k):st.delete(k); }catch(e){} }
+function hwClearAll(){ for(const k in HW) delete HW[k]; HWDEC.clear(); HWS.undo=[]; HWS.redo=[]; if(HWDB.db) try{ HWDB.db.transaction("p","readwrite").objectStore("p").clear(); }catch(e){} }
+/* 그리기 */
+const hwLW=(s,p)=>HWWID[s.w]*(0.45+0.75*(p/15));
+function hwStroke(ctx,s){
+  const pts=s.pts; if(!pts.length) return;
+  ctx.strokeStyle=HWCOL[s.c]||HWCOL[0]; ctx.lineCap="round"; ctx.lineJoin="round";
+  let p0=pts[0], m0=p0;
+  for(let i=1;i<pts.length;i++){ const p1=pts[i], m1=[(p0[0]+p1[0])/2,(p0[1]+p1[1])/2];
+    ctx.beginPath(); ctx.lineWidth=hwLW(s,p0[2]); ctx.moveTo(m0[0],m0[1]); ctx.quadraticCurveTo(p0[0],p0[1],m1[0],m1[1]); ctx.stroke(); m0=m1; p0=p1; }
+  ctx.beginPath(); ctx.lineWidth=hwLW(s,p0[2]); ctx.moveTo(m0[0],m0[1]); ctx.lineTo(p0[0]+(pts.length===1?0.5:0),p0[1]); ctx.stroke();
+}
+function hwDraw(cv,k,q,p,n){
+  const ctx=cv.getContext("2d"), sc=cv.width/HWW; ctx.setTransform(1,0,0,1,0,0); ctx.fillStyle="#fff"; ctx.fillRect(0,0,cv.width,cv.height); ctx.setTransform(sc,0,0,sc,0,0);
+  ctx.fillStyle="#8a93a3"; ctx.font="30px sans-serif"; ctx.textBaseline="middle";
+  ctx.fillText("제"+q.r+"회 "+q.s+"교시 "+q.n+"번 ("+q.p+"점)",180,110); ctx.textAlign="right"; ctx.fillText((p+1)+" / "+n+"쪽",HWW-80,110); ctx.textAlign="left";
+  ctx.strokeStyle="#e3a59c"; ctx.lineWidth=2.5; ctx.beginPath(); ctx.moveTo(150,170); ctx.lineTo(150,HWH-40); ctx.stroke();
+  ctx.strokeStyle="#d5dce5"; ctx.lineWidth=2; for(let i=0;i<=22;i++){ const y=220+i*116; ctx.beginPath(); ctx.moveTo(60,y); ctx.lineTo(HWW-60,y); ctx.stroke(); }
+  for(const s of hwStrokes(k)) hwStroke(ctx,s);
+}
+function hwSegDraw(cv,s){
+  const n=s.pts.length; if(n<2) return; const ctx=cv.getContext("2d"), sc=cv.width/HWW; ctx.setTransform(sc,0,0,sc,0,0);
+  ctx.strokeStyle=HWCOL[s.c]; ctx.lineCap="round"; ctx.lineJoin="round";
+  const p0=s.pts[n-2], p1=s.pts[n-1], m0=s._m||p0, m1=[(p0[0]+p1[0])/2,(p0[1]+p1[1])/2];
+  ctx.beginPath(); ctx.lineWidth=hwLW(s,p0[2]); ctx.moveTo(m0[0],m0[1]); ctx.quadraticCurveTo(p0[0],p0[1],m1[0],m1[1]); ctx.stroke(); s._m=m1;
+}
+function hwHit(s,x,y,r){
+  if(!s._bb){ let a=1e9,b=1e9,c=-1e9,d=-1e9; for(const q of s.pts){ a=Math.min(a,q[0]); b=Math.min(b,q[1]); c=Math.max(c,q[0]); d=Math.max(d,q[1]); } s._bb=[a,b,c,d]; }
+  const bb=s._bb; if(x<bb[0]-r||x>bb[2]+r||y<bb[1]-r||y>bb[3]+r) return false;
+  for(let i=0;i<s.pts.length;i++){ const q=s.pts[i]; if(Math.hypot(q[0]-x,q[1]-y)<r) return true;
+    if(i){ const o=s.pts[i-1], dx=q[0]-o[0], dy=q[1]-o[1], L=dx*dx+dy*dy; if(L){ const t=Math.max(0,Math.min(1,((x-o[0])*dx+(y-o[1])*dy)/L)); if(Math.hypot(o[0]+t*dx-x,o[1]+t*dy-y)<r) return true; } } }
+  return false;
+}
+/* 저장 */
+function hwDirty(id,p){
+  const k=hwKey(id,p); clearTimeout(HWS.t[k]); const el=$("#hwSaved"); if(el) el.textContent="저장 중…";
+  HWS.t[k]=setTimeout(()=>hwSave(id,p),1200);
+}
+function hwSave(id,p){
+  const k=hwKey(id,p); clearTimeout(HWS.t[k]); delete HWS.t[k];
+  const pg=hwSer(k,id,p); HW[k]=pg; hwPut(k,pg); cloudWrite("h_"+k);
+  const a=S.answers[id]||(S.answers[id]={}), n=hwPages(id), had=(a.hw&&a.hw.k)||0, now=Date.now();
+  a.hw={n,k:hwCount(id),u:now}; if(!a.first&&a.hw.k) a.first=now;
+  if(a.hw.k && markStudy(id)) bumpDay(had?"e":"w");
+  saveAnswer(id);
+  const el=$("#hwSaved"); if(el) el.textContent="자동 저장됨 "+new Date(now).toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"});
+}
+function hwFlush(){ for(const k of Object.keys(HWS.t)){ const i=k.lastIndexOf("_"); hwSave(k.slice(0,i),+k.slice(i+1)); } }
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="hidden") hwFlush(); });
+window.addEventListener("pagehide",hwFlush);
+/* 실행취소 */
+function hwApply(op,undo){
+  const st=hwStrokes(op.k);
+  if(op.t==="add"){ if(undo){ const i=st.indexOf(op.items[0].s); if(i>=0) st.splice(i,1); } else st.push(op.items[0].s); }
+  else if(undo){ for(let j=op.items.length-1;j>=0;j--) st.splice(Math.min(op.items[j].i,st.length),0,op.items[j].s); }
+  else { for(const it of op.items){ const i=st.indexOf(it.s); if(i>=0) st.splice(i,1); } }
+  const i=op.k.lastIndexOf("_"), id=op.k.slice(0,i), p=+op.k.slice(i+1);
+  const el=document.querySelector(`.hw-page[data-p="${p}"]`); if(el&&el._draw) el._draw();
+  hwDirty(id,p);
+}
+/* 손글씨 화면 */
+function hwBody(id,q,a,target){
+  const n=hwPages(id), rec=q.p===10?"1~1.5쪽":"3쪽", on=(c,v)=>c===v?"on":"";
+  return `<div class="sheet-wrap">
+    <div class="sheet-bar">
+      <button class="btn" id="tmBtn">${ui.tmOn?"타이머 정지":"타이머 시작"}</button>
+      <span class="timer num" id="tm">00:00</span><span class="small muted">권장 ${target}분 · ${rec}</span>
+      <span class="sp"></span>${hwModeSeg(true)}
+    </div>
+    <div class="hw-tools" role="toolbar" aria-label="손글씨 도구">
+      <div class="seg"><button class="btn ${on(HWS.tool,"pen")}" data-hwt="pen">펜</button><button class="btn ${on(HWS.tool,"eraser")}" data-hwt="eraser">지우개</button></div>
+      <div class="seg">${HWWIDN.map((l,i)=>`<button class="btn ${on(HWS.wid,i)}" data-hww="${i}" title="${l}" aria-label="${l}"><i class="hw-dot" style="width:${5+i*3}px;height:${5+i*3}px"></i></button>`).join("")}</div>
+      <div class="seg">${HWCOLN.map((l,i)=>`<button class="btn ${on(HWS.col,i)}" data-hwc="${i}" title="${l}" aria-label="${l}"><i class="hw-dot" style="background:${HWCOL[i]}"></i></button>`).join("")}</div>
+      <button class="btn" data-hwa="undo">실행취소</button><button class="btn" data-hwa="redo">다시 실행</button>
+      <span class="sp"></span><label class="small hw-fg"><input type="checkbox" id="hwFinger" ${HWS.finger?"checked":""}> 손가락으로도 쓰기</label>
+    </div>
+    <div class="hw-pages" id="hwPages">${Array.from({length:n},(_,p)=>`<div class="hw-page" data-p="${p}"><canvas aria-label="${p+1}쪽 손글씨 답안지"></canvas><button class="hw-clr" data-clr="${p}">이 쪽 지우기</button></div>`).join("")}</div>
+    <div class="row hw-foot"><button class="btn" data-hwa="add" ${n>=HW_MAXP?"disabled":""}>쪽 추가</button><button class="btn" data-hwa="del" ${n<=1?"disabled":""}>마지막 쪽 삭제</button>
+      <span class="sp"></span><span class="small muted">펜슬로 쓰고, 손가락으로 넘깁니다 · 최대 ${HW_MAXP}쪽</span></div>
+  </div>
+  <div class="row"><button class="btn pen" id="revBtn">AI 첨삭 받기 (손글씨)</button><span class="small muted" id="hwSaved">${a.hw&&a.hw.u?"자동 저장됨 "+new Date(a.hw.u).toLocaleString("ko-KR"):"쓰면 자동으로 저장됩니다"}</span></div>
+  <div id="revOut"></div>`;
+}
+function hwModeSeg(hw){ return `<div class="seg" role="group" aria-label="답안 입력 방식"><button class="btn ${hw?"":"on"}" data-hwmode="kb">키보드</button><button class="btn ${hw?"on":""}" data-hwmode="hw">펜슬</button></div>`; }
+function hwPageInit(el,id,p,q,n){
+  const cv=el.querySelector("canvas"), k=hwKey(id,p);
+  const draw=()=>hwDraw(cv,k,q,p,n);
+  const size=()=>{ const w=el.clientWidth||800, dpr=Math.min(2,window.devicePixelRatio||1); cv.style.height=Math.round(w*HWH/HWW)+"px"; cv.width=Math.round(w*dpr); cv.height=Math.round(w*HWH/HWW*dpr); draw(); };
+  el._size=size; el._draw=draw; size();
+  cv.style.touchAction=HWS.finger?"none":"pan-x pan-y";
+  let cur=null, er=null;
+  const pos=e=>{ const r=cv.getBoundingClientRect(); return [Math.round((e.clientX-r.left)/r.width*HWW),Math.round((e.clientY-r.top)/r.height*HWH)]; };
+  const ok=e=>e.pointerType==="pen"||e.pointerType==="mouse"||(HWS.finger&&e.pointerType==="touch");
+  const prs=e=>Math.round(15*(e.pointerType==="pen"&&e.pressure>0?Math.min(1,e.pressure):0.5));
+  const erase=pt=>{ const st=hwStrokes(k); let ch=false; for(let i=st.length-1;i>=0;i--){ if(hwHit(st[i],pt[0],pt[1],24)){ er.items.push({s:st[i],i}); st.splice(i,1); ch=true; } } if(ch) draw(); };
+  cv.addEventListener("pointerdown",e=>{
+    if(!ok(e)||(e.pointerType==="mouse"&&e.button!==0)) return;
+    e.preventDefault(); try{ cv.setPointerCapture(e.pointerId); }catch(x){}
+    HWS.drawing=true;
+    if(HWS.tool==="eraser"||(e.buttons&32)){ er={k,t:"del",items:[]}; erase(pos(e)); return; }
+    if(JSON.stringify((HW[k]&&HW[k].s)||[]).length>HW_LIM){ toast("이 쪽이 가득 찼습니다. 다음 쪽에 이어 쓰세요"); HWS.drawing=false; return; }
+    const [x,y]=pos(e); cur={c:HWS.col,w:HWS.wid,pts:[[x,y,prs(e)]]};
+  });
+  cv.addEventListener("pointermove",e=>{
+    if(!cur&&!er) return; e.preventDefault();
+    const evs=(e.getCoalescedEvents&&e.getCoalescedEvents())||[]; for(const ev of (evs.length?evs:[e])){
+      const pt=pos(ev); if(er){ erase(pt); continue; }
+      const l=cur.pts[cur.pts.length-1]; if(Math.hypot(pt[0]-l[0],pt[1]-l[1])<2.5) continue;
+      cur.pts.push([pt[0],pt[1],prs(ev)]); hwSegDraw(cv,cur); }
+  });
+  const end=()=>{
+    if(er){ if(er.items.length){ HWS.undo.push(er); HWS.redo=[]; hwDirty(id,p); } er=null; }
+    if(cur){ delete cur._m; hwStrokes(k).push(cur); HWS.undo.push({k,t:"add",items:[{s:cur}]}); HWS.redo=[]; cur=null; draw(); hwDirty(id,p); }
+    HWS.drawing=false; HWS.last=Date.now();
+  };
+  cv.addEventListener("pointerup",end); cv.addEventListener("pointercancel",end); cv.addEventListener("lostpointercapture",()=>{ if(cur||er) end(); });
+  const tch=e=>{ if(HWS.finger||[...e.touches].some(t=>t.touchType==="stylus")) e.preventDefault(); };   // 펜슬로는 화면이 밀리지 않게
+  cv.addEventListener("touchstart",tch,{passive:false}); cv.addEventListener("touchmove",tch,{passive:false});
+}
+function hwMount(id,q){
+  if(HWS.qid!==id){ HWS.undo=[]; HWS.redo=[]; HWS.qid=id; }
+  const n=hwPages(id);
+  document.querySelectorAll(".hw-page").forEach(el=>hwPageInit(el,id,+el.dataset.p,q,n));
+  const setOn=(sel,attr,v)=>document.querySelectorAll(sel).forEach(b=>b.classList.toggle("on",b.dataset[attr]===String(v)));
+  document.querySelectorAll("[data-hwt]").forEach(b=>b.onclick=()=>{ HWS.tool=b.dataset.hwt; setOn("[data-hwt]","hwt",HWS.tool); });
+  document.querySelectorAll("[data-hww]").forEach(b=>b.onclick=()=>{ HWS.wid=+b.dataset.hww; HWS.tool="pen"; setOn("[data-hww]","hww",HWS.wid); setOn("[data-hwt]","hwt","pen"); });
+  document.querySelectorAll("[data-hwc]").forEach(b=>b.onclick=()=>{ HWS.col=+b.dataset.hwc; HWS.tool="pen"; setOn("[data-hwc]","hwc",HWS.col); setOn("[data-hwt]","hwt","pen"); });
+  $("#hwFinger").onchange=e=>{ HWS.finger=e.target.checked; localStorage.setItem("qe-hw-finger",HWS.finger?"1":"0"); document.querySelectorAll(".hw-page canvas").forEach(c=>c.style.touchAction=HWS.finger?"none":"pan-x pan-y"); };
+  document.querySelectorAll("[data-clr]").forEach(b=>b.onclick=()=>{ const p=+b.dataset.clr, k=hwKey(id,p), st=hwStrokes(k); if(!st.length) return;
+    const op={k,t:"del",items:[]}; for(let i=st.length-1;i>=0;i--) op.items.push({s:st[i],i}); st.length=0; HWS.undo.push(op); HWS.redo=[];
+    const el=document.querySelector(`.hw-page[data-p="${p}"]`); el._draw(); hwDirty(id,p); toast((p+1)+"쪽을 지웠습니다. 실행취소로 되돌릴 수 있습니다"); });
+  document.querySelectorAll("[data-hwa]").forEach(b=>b.onclick=async()=>{
+    const a=b.dataset.hwa;
+    if(a==="undo"){ const op=HWS.undo.pop(); if(op){ hwApply(op,true); HWS.redo.push(op); } return; }
+    if(a==="redo"){ const op=HWS.redo.pop(); if(op){ hwApply(op,false); HWS.undo.push(op); } return; }
+    hwFlush(); const ans=S.answers[id]||(S.answers[id]={}), n0=hwPages(id);
+    if(a==="add"&&n0<HW_MAXP){ ans.hw=Object.assign({},ans.hw,{n:n0+1}); saveAnswer(id); render(); setTimeout(()=>{ const pg=document.querySelector(`.hw-page[data-p="${n0}"]`); if(pg) pg.scrollIntoView({behavior:"smooth",block:"start"}); },50); }
+    if(a==="del"&&n0>1){ const k=hwKey(id,n0-1);
+      if(hwStrokes(k).length && !(await confirmBox({title:n0+"쪽을 삭제할까요?",ok:"삭제",body:`<p style="margin:8px 0">이 쪽에 쓴 내용이 지워지며 되돌릴 수 없습니다.</p>`}))) return;
+      delete HW[k]; HWDEC.delete(k); hwPut(k,null); HWS.undo=HWS.undo.filter(o=>o.k!==k); HWS.redo=HWS.redo.filter(o=>o.k!==k);
+      if(Cloud.db) Cloud.db.doc(Cloud.base+"/h_"+k).delete().catch(()=>{});
+      ans.hw=Object.assign({},ans.hw,{n:n0-1}); ans.hw.k=hwCount(id); saveAnswer(id); render(); }
+  });
+  bindTimer(q);
+  $("#revBtn").onclick=()=>doReview(id);
+}
+let hwRsz=null; window.addEventListener("resize",()=>{ clearTimeout(hwRsz); hwRsz=setTimeout(()=>document.querySelectorAll(".hw-page").forEach(el=>el._size&&el._size()),150); });
+/* AI 첨삭용 이미지 */
+const HWCV=new WeakMap();
+function cvBlob(cv){ const u=cv.toDataURL("image/png"), b=atob(u.split(",")[1]), a=new Uint8Array(b.length); for(let i=0;i<b.length;i++) a[i]=b.charCodeAt(i); const bl=new Blob([a],{type:"image/png"}); HWCV.set(bl,cv); return bl; }
+async function hwImages(id){
+  hwFlush(); const q=Q[id], n=hwPages(id), out=[];
+  for(let p=0;p<n;p++){ const k=hwKey(id,p); if(!hwStrokes(k).length) continue;
+    const cv=document.createElement("canvas"); cv.width=1000; cv.height=1414; hwDraw(cv,k,q,p,n);
+    out.push(cvBlob(cv)); }
+  return out;
+}
+async function hwMerge(blobs){
+  try{ const bms=blobs.map(b=>HWCV.get(b)); if(bms.some(x=>!x)) return null; const cols=Math.min(2,bms.length), rows=Math.ceil(bms.length/cols);
+    const cv=document.createElement("canvas"); cv.width=1000*cols; cv.height=1414*rows; const ctx=cv.getContext("2d"); ctx.fillStyle="#fff"; ctx.fillRect(0,0,cv.width,cv.height);
+    bms.forEach((bm,i)=>ctx.drawImage(bm,(i%cols)*1000,Math.floor(i/cols)*1414,1000,1414));
+    return cvBlob(cv); }catch(e){ return null; }
+}
+
 /* ---------------- AI: 첨삭 / 해설서 ---------------- */
 async function qImageBlob(id){ try{ return await GHAPP.qBlob(id); }catch(e){ return null; } }
 async function withQImage(sample,id,extra){
@@ -1079,8 +1291,10 @@ async function withQImage(sample,id,extra){
   const lim=await sample.limits().catch(()=>null);
   if(!lim || !lim.images) return { images:null, note:"" };
   const max=(lim.images.maxCount||1);
-  const list=[]; if(extra) list.push(extra);
+  let list=Array.isArray(extra)?extra.slice():(extra?[extra]:[]);
+  if(list.length>1 && list.length+1>max){ const m=await hwMerge(list); if(m) list=[m]; }   // 손글씨 여러 쪽을 한 장으로
   const qb=await qImageBlob(id); if(qb && list.length<max) list.unshift(qb);
+  if(list.length>max) list=list.slice(-max);
   return { images:list.length?list:null, note: (qb && list.includes(qb))?"\n(첫 번째 첨부 이미지는 문제지 원문입니다. 수식·표는 이미지를 기준으로 읽으세요. 아래 [문제] 텍스트는 PDF 추출본이라 수식 기호가 빠져 있을 수 있습니다.)" : "" };
 }
 async function getSample(){ const C=window.claude; if(!C||!C.use) return null; try{ return await C.use("sample"); }catch(e){ return null; } }
@@ -1090,22 +1304,25 @@ function qContext(q){ const r=R[q.k]; return `[문항] 품질관리기술사 제
 ${q.t}`; }
 function sampleErr(e){ const c=e&&e.code; return c==="not_granted"?"AI 사용이 허용되지 않았습니다. 페이지 권한에서 Claude 사용을 허용해 주세요.": c==="rate_limited"?"요청이 많습니다. 잠시 뒤 다시 시도하세요.": c==="prompt_too_large"?"답안이 너무 깁니다. 일부를 줄여 주세요.": c==="images_unavailable"||c==="image_rejected"?"사진을 읽을 수 없습니다. 더 선명한 사진(JPG/PNG)으로 다시 올려 주세요.": "AI 응답을 받지 못했습니다 ("+esc((e&&e.message)||"알 수 없는 오류")+"). 다시 시도해 주세요."; }
 async function doReview(id){
-  const q=Q[id], ta=$("#ans"), text=ta?ta.value:"", b0=sdCount(id);
-  const img=ui.img;
-  if(!text.trim() && !img){ toast("답안을 쓰거나 손글씨 사진을 첨부하세요"); return; }
+  const q=Q[id], ta=$("#ans"), hwm=!ta&&!!$("#hwPages"), text=ta?ta.value:"", b0=sdCount(id);
+  const hwImgs=hwm? await hwImages(id) : [];
+  const img=hwm? null : ui.img;
+  if(hwm && !hwImgs.length){ toast("답안지에 펜슬로 먼저 써 주세요"); return; }
+  if(!hwm && !text.trim() && !img){ toast("답안을 쓰거나 손글씨 사진을 첨부하세요"); return; }
   if(text.trim()) doSave(id,text,false);
   const out=$("#revOut"); const btn=$("#revBtn"); btn.disabled=true;
   out.innerHTML=`<div class="panel loading" style="margin-top:12px"><span class="dot"></span>채점위원 관점으로 첨삭 중입니다… (30초~1분)</div>`;
   const sample=await getSample();
   if(!sample){ out.innerHTML=`<div class="redbox" style="margin-top:12px">AI 첨삭은 claude.ai에서 이 페이지를 열었을 때 쓸 수 있습니다. 답안은 저장되었습니다.</div>`; btn.disabled=false; return; }
   let att;
-  try{ att=await withQImage(sample,id,img); }catch(e){ att={images:null,note:""}; }
+  try{ att=await withQImage(sample,id,hwm?hwImgs:img); }catch(e){ att={images:null,note:""}; }
+  if(hwm && !att.images){ out.innerHTML=`<div class="redbox" style="margin-top:12px">이 환경에서는 손글씨 첨삭을 쓸 수 없습니다.</div>`; btn.disabled=false; return; }
   if(img && !(att.images && att.images.includes(img))){ out.innerHTML=`<div class="redbox" style="margin-top:12px">이 환경에서는 사진 첨삭을 쓸 수 없습니다. 답안을 입력해 주세요.</div>`; btn.disabled=false; return; }
-  const prompt=`당신은 한국산업인력공단 품질관리기술사 필기시험 채점위원이자 수험 지도 전문가입니다. 아래 수험생 답안을 기술사 채점 기준(정확성, 핵심 키워드, 논리 구성, 도표·그림 활용, 실무 적용·기술사 견해, 분량)에 따라 첨삭하세요.${att.note}${img?"\n(마지막 첨부 이미지는 수험생이 손으로 쓴 답안 사진입니다.)":""}
+  const prompt=`당신은 한국산업인력공단 품질관리기술사 필기시험 채점위원이자 수험 지도 전문가입니다. 아래 수험생 답안을 기술사 채점 기준(정확성, 핵심 키워드, 논리 구성, 도표·그림 활용, 실무 적용·기술사 견해, 분량)에 따라 첨삭하세요.${att.note}${img?"\n(마지막 첨부 이미지는 수험생이 손으로 쓴 답안 사진입니다.)":""}${hwm?"\n(문제지 원문 다음의 첨부 이미지는 수험생이 답안지에 펜슬로 직접 쓴 손글씨 답안 "+hwImgs.length+"쪽입니다. 여러 쪽이 한 이미지에 나란히 있을 수 있습니다. 손글씨와 그림·도표를 읽고 첨삭하세요.)":""}
 ${qContext(q)}
 
 [수험생 답안]
-${text.trim()? text : "(손글씨 답안 사진을 첨부했습니다. 사진 속 답안을 읽고 첨삭하세요.)"}
+${hwm? "(펜슬 손글씨 답안 이미지를 첨부했습니다. 이미지 속 답안을 읽고 첨삭하세요.)" : text.trim()? text : "(손글씨 답안 사진을 첨부했습니다. 사진 속 답안을 읽고 첨삭하세요.)"}
 
 다음 JSON 하나로만 답하세요. 모든 문장은 한국어로, 수험생이 바로 답안에 보강할 수 있게 구체적으로 쓰세요. 수식은 LaTeX($ 기호) 없이 일반 문자로 쓰세요(예: R², eᵢ, Σeᵢ=0).
 {
@@ -1117,13 +1334,13 @@ ${text.trim()? text : "(손글씨 답안 사진을 첨부했습니다. 사진 �
  "missing_keywords": ["빠진 핵심 키워드", ...],
  "structure": "목차·구성·분량·도표에 대한 피드백 1~3문장",
  "improved_outline": ["보강한 모범 답안 목차 한 줄씩", ...],
- "transcript": "사진 답안이면 읽은 내용 요약, 아니면 빈 문자열"
+ "transcript": "사진·손글씨 답안이면 읽은 내용 요약, 아니면 빈 문자열"
 }`;
   try{
     const opts={modelTier:"complex"};
     if(att.images) opts.images=att.images;
     const res=await sample.json(prompt,opts);
-    const rv=normReview(res); rv.t=Date.now(); rv.src=img?"photo":"text";
+    const rv=normReview(res); rv.t=Date.now(); rv.src=hwm?"hw":img?"photo":"text";
     const a=S.answers[id]||(S.answers[id]={});
     a.reviews=(a.reviews||[]).concat([rv]).slice(-5); if(img) a.img=true; if(!a.first) a.first=Date.now();
     markStudy(id); saveAnswer(id); bumpDay("r"); ui.img=null;
@@ -1770,6 +1987,7 @@ async function bindMonitor(){
       const now=Date.now();   // 초기화 뒤에 불러온 기록도 모든 기기에 반영되도록 시각을 지금으로
       for(const [id,a] of Object.entries(j.answers||{})){ if(!Q[id]) continue; if(!S.answers[id] || (a.u||0)>(S.answers[id].u||0)){ S.answers[id]=Object.assign({},a,{u:now}); cloudWrite("a_"+id); n++; } }
       for(const [d,x] of Object.entries(j.days||{})){ if(!S.days[d] || (x.u||0)>(S.days[d].u||0)) S.days[d]=Object.assign({},x,{u:now}); }
+      for(const [k,v] of Object.entries(j.hw||{})){ if(!v||!Q[v.q]) continue; if(!HW[k] || (v.u||0)>(HW[k].u||0)){ HW[k]=Object.assign({},v,{u:now}); HWDEC.delete(k); hwPut(k,HW[k]); cloudWrite("h_"+k); } }
       if(j.settings && (j.settings.u||0)>(S.settings.u||0)){ S.settings=Object.assign({},j.settings,{epoch:EP(),u:now}); cloudWrite("settings"); }
       lsSave(); cloudWrite("days"); render(); toast(n+"개 답안을 불러왔습니다"); }catch(err){ toast("학습노트 백업 파일이 아닙니다"); } };
 }
@@ -1791,8 +2009,9 @@ function render(){
   if(keep!=null && $("#ans") && keep!==(S.answers[ui.note]||{}).text) $("#ans").value=keep;
   if(v==="browse") bindBrowse(); if(v==="note"){ bindNote(); bindReview(); } if(v==="plan") bindPlan(); if(v==="monitor") bindMonitor();
 }
-function refresh(){ // re-render unless the viewer is typing
-  const a=document.activeElement; if(a && (a.tagName==="TEXTAREA"||a.tagName==="INPUT")) return; render();
+function refresh(){ // re-render unless the viewer is typing or drawing
+  if(HWS.drawing || Date.now()-HWS.last<1500){ clearTimeout(refresh._t); refresh._t=setTimeout(refresh,1600); return; }
+  const a=document.activeElement; if(a && (a.tagName==="TEXTAREA"||a.tagName==="INPUT") && a.type!=="checkbox") return; render();
 }
 window.addEventListener("hashchange",()=>{ parseHash(); render(); window.scrollTo(0,0); });
 function setDday(){ const n=diffDays(todayStr(),EXAM); $("#dday").textContent = n>=0 ? "D-"+n : "시험 종료"; }
@@ -1805,6 +2024,7 @@ function setDday(){ const n=diffDays(todayStr(),EXAM); $("#dday").textContent = 
   }catch(e){ $("#app").innerHTML=GHAPP.loadErr(e); return; }
   D.qs.forEach(q=>{ Q[q.id]=q; }); D.rows.forEach((r,i)=>{ r.ord=i; r.qids=[]; R[r.key]=r; });
   D.qs.forEach(q=>{ R[q.k].qids.push(q.id); q.ch=R[q.k].ch; if(!q.ty) q.ty = R[q.k].type==="calc"?"calc":"desc"; });
+  await hwLoadAll();
   render();
   cloudInit();
   setTimeout(bkCheck,6000);   // 계정 기록을 받아온 뒤 확인
