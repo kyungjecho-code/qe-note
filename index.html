@@ -994,7 +994,7 @@ function bindBrowse(){
   $("#fSort").onchange=e=>{f.sort=e.target.value;re();};
   let kt; $("#fKw").oninput=e=>{clearTimeout(kt); kt=setTimeout(()=>{f.kw=e.target.value; const pos=e.target.selectionStart; re(); const k=$("#fKw"); k.focus(); k.setSelectionRange(pos,pos);},250);};
   $("#fReset").onclick=()=>{Object.assign(f,{ch:"",area:"",row:"",years:[],rounds:[],ses:[],type:"",status:"",kw:""}); re();};
-  document.querySelectorAll("[data-chip]").forEach(b=>b.onclick=()=>{ const g=b.dataset.chip; let v=b.dataset.val; if(g==="ses") v=+v; const a=f[g]; const i=a.indexOf(v); i>=0?a.splice(i,1):a.push(v); re(); });
+  document.querySelectorAll("[data-chip]").forEach(b=>b.onclick=()=>{ const g=b.dataset.chip; let v=b.dataset.val; if(g==="ses"||g==="rounds") v=+v; const a=f[g]; const i=a.indexOf(v); i>=0?a.splice(i,1):a.push(v); re(); });
   const m=$("#more"); if(m) m.onclick=()=>{ui.limit=(ui.limit||60)+60; render();};
 }
 
