@@ -491,7 +491,10 @@ async function gemini(input,opts,json,model){
   const ac=new AbortController(); let timedOut=0, tmr=null, gotText=false; const t0=Date.now();
   if(opts.signal){ if(opts.signal.aborted) ac.abort(); else opts.signal.addEventListener("abort",()=>ac.abort(),{once:true}); }
   const arm=ms=>{ clearTimeout(tmr); tmr=setTimeout(()=>{ timedOut=ms; ac.abort(); },ms); };
-  const prog=(!json&&opts.onText)?setInterval(()=>{ if(!gotText) opts.onText({text:"*Gemini("+model+")가 답을 준비하는 중입니다… "+Math.round((Date.now()-t0)/1000)+"초 · 해설서는 보통 1~3분 걸립니다.*",delta:""}); },1000):null;
+  let accLen=0;
+  const prog=opts.onText?setInterval(()=>{ const sec=Math.round((Date.now()-t0)/1000);
+    if(json) opts.onText({text:"*Gemini("+model+") "+(gotText?"첨삭을 쓰는 중… "+accLen+"자":"답안(이미지)을 읽고 분석하는 중…")+" · "+sec+"초 경과 (보통 1~3분)*",delta:""});
+    else if(!gotText) opts.onText({text:"*Gemini("+model+")가 답을 준비하는 중입니다… "+sec+"초 · 해설서는 보통 1~3분 걸립니다.*",delta:""}); },1000):null;
   const cleanup=()=>{ clearTimeout(tmr); if(prog) clearInterval(prog); };
   const tmoErr=()=>{ const err=new Error("Gemini("+model+")가 "+Math.round(timedOut/1000)+"초 동안 응답하지 않았습니다"); err.status=504; return err; };
   arm(T.first);
@@ -509,7 +512,7 @@ async function gemini(input,opts,json,model){
     if(j.promptFeedback&&j.promptFeedback.blockReason) why="요청이 차단되었습니다("+j.promptFeedback.blockReason+")";
     const c=j.candidates&&j.candidates[0]; if(!c) return;
     if(c.finishReason&&c.finishReason!=="STOP") why="응답이 중단되었습니다("+c.finishReason+")";
-    for(const p of ((c.content&&c.content.parts)||[])) if(p.text&&!p.thought){ acc+=p.text; gotText=true; }
+    for(const p of ((c.content&&c.content.parts)||[])) if(p.text&&!p.thought){ acc+=p.text; gotText=true; accLen=acc.length; }
     if(!json&&opts.onText&&acc) opts.onText({text:acc,delta:""}); };
   for(;;){ const {done,value}=await rd.read(); if(done) break; arm(T.idle); buf+=dec.decode(value,{stream:true}); let i; while((i=buf.indexOf("\n"))>=0){ line(buf.slice(0,i)); buf=buf.slice(i+1); } }
   if(buf) line(buf);
@@ -1324,7 +1327,7 @@ async function doReview(id){
   if(!hwm && !text.trim() && !img){ toast("답안을 쓰거나 손글씨 사진을 첨부하세요"); return; }
   if(text.trim()) doSave(id,text,false);
   const out=$("#revOut"); const btn=$("#revBtn"); btn.disabled=true;
-  out.innerHTML=`<div class="panel loading" style="margin-top:12px"><span class="dot"></span>채점위원 관점으로 첨삭 중입니다… (30초~1분)</div>`;
+  out.innerHTML=`<div class="panel loading" style="margin-top:12px"><span class="dot"></span><span id="revMsg">채점위원 관점으로 첨삭 중입니다…</span></div>`;
   const sample=await getSample();
   if(!sample){ out.innerHTML=`<div class="redbox" style="margin-top:12px">AI 첨삭은 claude.ai에서 이 페이지를 열었을 때 쓸 수 있습니다. 답안은 저장되었습니다.</div>`; btn.disabled=false; return; }
   let att;
@@ -1349,16 +1352,21 @@ ${hwm? "(펜슬 손글씨 답안 이미지를 첨부했습니다. 이미지 속 
  "improved_outline": ["보강한 모범 답안 목차 한 줄씩", ...],
  "transcript": "사진·손글씨 답안이면 읽은 내용 요약, 아니면 빈 문자열"
 }`;
+  let phase="", rt0=Date.now(), rtick=null;
+  const showMsg=()=>{ const el=$("#revMsg"); if(!el) return; const sec=Math.round((Date.now()-rt0)/1000);
+    el.textContent=phase? phase : "채점위원 관점으로 첨삭 중입니다… "+sec+"초 경과 (손글씨는 보통 1~3분 걸립니다)"; };
   try{
-    const opts={modelTier:"complex"};
+    const opts={modelTier:"complex", onText:({text})=>{ phase=/^\*/.test(text||"")? String(text).replace(/\*/g,"") : ""; showMsg(); }};
     if(att.images) opts.images=att.images;
+    rtick=setInterval(showMsg,1000);
     const res=await sample.json(prompt,opts);
+    clearInterval(rtick);
     const rv=normReview(res); rv.t=Date.now(); rv.src=hwm?"hw":img?"photo":"text";
     const a=S.answers[id]||(S.answers[id]={});
     a.reviews=(a.reviews||[]).concat([rv]).slice(-5); if(img) a.img=true; if(!a.first) a.first=Date.now();
     markStudy(id); saveAnswer(id); bumpDay("r"); ui.img=null;
     ui.sub="review"; render(); toast("첨삭이 끝났습니다"); afterStudy(id,b0);
-  }catch(e){ out.innerHTML=`<div class="redbox" style="margin-top:12px">${sampleErr(e)}</div>`; btn.disabled=false; }
+  }catch(e){ clearInterval(rtick); out.innerHTML=`<div class="redbox" style="margin-top:12px">${sampleErr(e)}</div>`; btn.disabled=false; }
 }
 function normReview(r){
   r=r||{}; const arr=x=>Array.isArray(x)?x:[];
