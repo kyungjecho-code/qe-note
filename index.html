@@ -267,6 +267,8 @@ button.gt-l:hover{background:var(--navy-weak)}
 .hw-page canvas{display:block;width:100%;border-radius:2px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .hw-clr{position:absolute;bottom:8px;right:8px;font-size:12px;padding:3px 8px;border:1px solid #d5dce5;border-radius:5px;background:rgba(255,255,255,.9);color:#5d6878;cursor:pointer}
 .hw-foot{padding:8px 10px;border-top:1px solid var(--line)}
+.ans-photo{display:block;max-width:100%;max-height:340px;margin:8px 0;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:zoom-in}
+.ans-photo.zoom{position:fixed;inset:0;z-index:999;max-width:none;max-height:none;width:100vw;height:100vh;margin:0;border:0;border-radius:0;object-fit:contain;background:rgba(20,24,34,.92);cursor:zoom-out}
 .md .katex{font-size:1.05em}.md .katex-display{margin:.6em 0;overflow-x:auto;overflow-y:hidden}.mathf{font-style:italic;font-family:"Times New Roman",serif}
 .ghf label{display:block;font-weight:600;margin-top:10px;margin-bottom:4px}
 .ghf label.chk{display:inline-flex;gap:6px;align-items:center;font-weight:500;margin:4px 12px 4px 0}
@@ -1033,6 +1035,7 @@ function viewNote(){
       <label class="btn" for="img" style="display:inline-flex;gap:6px;align-items:center">손글씨 사진 첨부</label>
       <input type="file" id="img" accept="image/*" hidden>
       <span class="small muted" id="imgName">${a.img?"사진 답안 첨삭 기록 있음":""}${hwHas(id)?" · 펜슬 답안 "+hwPages(id)+"쪽 있음":""}</span>
+      <div id="phBox" style="flex-basis:100%">${phHtml(id)}</div>
       <span class="sp"></span><span class="small muted">${a.u?"마지막 저장 "+new Date(a.u).toLocaleString("ko-KR"):"저장 전"}</span>
     </div>
     <div id="revOut"></div>`;
@@ -1071,7 +1074,7 @@ function bindNote(){
     $("#tplBtn").onclick=()=>{ if(ta.value.trim()){ ta.value+= "\n\n"+TPL(q); } else ta.value=TPL(q); upd(); ta.focus(); };
     $("#saveBtn").onclick=()=>{ const b=sdCount(id); doSave(id,ta.value,true); if(sdCount(id)>b) render(); afterStudy(id,b); };
     $("#revBtn").onclick=()=>doReview(id);
-    $("#img").onchange=e=>{ const f=e.target.files[0]; ui.img=f||null; $("#imgName").textContent=f?("첨부: "+f.name+" · AI 첨삭 받기를 누르세요"):""; };
+    $("#img").onchange=e=>{ const f=e.target.files[0]; ui.img=f||null; $("#imgName").textContent=f?("첨부: "+f.name+" · AI 첨삭 받기를 누르세요"):""; const pb=$("#phBox"); if(pb){ pb.innerHTML=""; if(f){ const im=document.createElement("img"); im.className="ans-photo"; im.src=URL.createObjectURL(f); pb.appendChild(im); } else pb.innerHTML=phHtml(id); bindZoom(); } };
     bindTimer(q);
   }
   const eb=$("#explBtn"); if(eb) eb.onclick=()=>doExpl(id);
@@ -1283,6 +1286,15 @@ function hwMount(id,q){
   $("#revBtn").onclick=()=>doReview(id);
 }
 let hwRsz=null; window.addEventListener("resize",()=>{ clearTimeout(hwRsz); hwRsz=setTimeout(()=>document.querySelectorAll(".hw-page").forEach(el=>el._size&&el._size()),150); });
+/* 첨부한 손글씨 사진 보관·표시 (문서 h_<문항>_ph) */
+function phCompress(file){ return new Promise((res,rej)=>{ const u=URL.createObjectURL(file), im=new Image();
+  im.onload=()=>{ try{ const sc=Math.min(1,1600/Math.max(im.naturalWidth,im.naturalHeight)), cv=document.createElement("canvas"); cv.width=Math.round(im.naturalWidth*sc); cv.height=Math.round(im.naturalHeight*sc);
+    const c=cv.getContext("2d"); c.fillStyle="#fff"; c.fillRect(0,0,cv.width,cv.height); c.drawImage(im,0,0,cv.width,cv.height); let q=0.78,d; do{ d=cv.toDataURL("image/jpeg",q); q-=0.1; }while(d.length>185000&&q>0.25); URL.revokeObjectURL(u); res(d); }catch(e){ rej(e); } };
+  im.onerror=()=>{ URL.revokeObjectURL(u); rej(new Error("img")); }; im.src=u; }); }
+async function phStore(id,file){ try{ const d=await phCompress(file); const k=id+"_ph"; HW[k]={q:id,ph:d,u:Date.now()}; hwPut(k,HW[k]); cloudWrite("h_"+k); return true; }catch(e){ return false; } }
+function phHtml(id){ const v=HW[id+"_ph"]; return v&&v.ph? `<img class="ans-photo" src="${v.ph}" alt="첨부한 손글씨 답안 사진" title="누르면 크게 봅니다">` : ""; }
+function hwThumbs(id){ const q=Q[id], n=hwPages(id); let h=""; for(let p=0;p<n;p++){ const k=hwKey(id,p); if(!hwStrokes(k).length) continue; const cv=document.createElement("canvas"); cv.width=900; cv.height=1273; hwDraw(cv,k,q,p,n); h+=`<img class="ans-photo" src="${cv.toDataURL("image/jpeg",0.8)}" alt="${p+1}쪽 손글씨 답안">`; } return h; }
+function bindZoom(){ document.querySelectorAll(".ans-photo").forEach(im=>im.onclick=()=>im.classList.toggle("zoom")); }
 /* AI 첨삭용 이미지 */
 const HWCV=new WeakMap();
 function cvBlob(cv){ const u=cv.toDataURL("image/png"), b=atob(u.split(",")[1]), a=new Uint8Array(b.length); for(let i=0;i<b.length;i++) a[i]=b.charCodeAt(i); const bl=new Blob([a],{type:"image/png"}); HWCV.set(bl,cv); return bl; }
@@ -1364,6 +1376,7 @@ ${hwm? "(펜슬 손글씨 답안 이미지를 첨부했습니다. 이미지 속 
     const rv=normReview(res); rv.t=Date.now(); rv.src=hwm?"hw":img?"photo":"text";
     const a=S.answers[id]||(S.answers[id]={});
     a.reviews=(a.reviews||[]).concat([rv]).slice(-5); if(img) a.img=true; if(!a.first) a.first=Date.now();
+    if(img) await phStore(id,img);
     markStudy(id); saveAnswer(id); bumpDay("r"); ui.img=null;
     ui.sub="review"; render(); toast("첨삭이 끝났습니다"); afterStudy(id,b0);
   }catch(e){ clearInterval(rtick); out.innerHTML=`<div class="redbox" style="margin-top:12px">${sampleErr(e)}</div>`; btn.disabled=false; }
@@ -1385,6 +1398,8 @@ function reviewHtml(a){
       <div class="row small muted">${rs.map((x,i)=>`<button class="chip ${x===v?"on":""}" data-rv="${i}">${new Date(x.t).toLocaleDateString("ko-KR",{month:"numeric",day:"numeric"})} ${x.score}점</button>`).join("")}</div>
     </div>
     <p style="margin:0">${esc(v.summary)}</p>
+    ${v.src==="photo"&&phHtml(ui.note)?`<details open><summary class="small muted">제출한 손글씨 사진</summary>${phHtml(ui.note)}</details>`:""}
+    ${v.src==="hw"&&hwHas(ui.note)?`<details open><summary class="small muted">제출한 펜슬 답안 (현재 상태)</summary>${hwThumbs(ui.note)}</details>`:""}
     ${v.transcript?`<div class="small muted">사진에서 읽은 내용: ${esc(v.transcript)}</div>`:""}
     <div class="grid2">
       <div class="stack"><h3 class="red">보강이 필요한 부분</h3><div class="redbox stack">${v.gaps.map(g=>`<div class="gap"><b>${esc(g.item)}</b><div class="small">${esc(g.why)}</div><div style="margin-top:4px"><span class="red">＋ 추가:</span> ${esc(g.add)}</div></div>`).join("")}</div>
@@ -2028,7 +2043,7 @@ function render(){
   app.innerHTML = v==="browse"?viewBrowse(): v==="note"?viewNote(): v==="plan"?viewPlan(): v==="monitor"?viewMonitor(): viewHome();
   document.querySelectorAll("#tabs a").forEach(a=>a.classList.toggle("on",a.dataset.v===v));
   if(keep!=null && $("#ans") && keep!==(S.answers[ui.note]||{}).text) $("#ans").value=keep;
-  if(v==="browse") bindBrowse(); if(v==="note"){ bindNote(); bindReview(); } if(v==="plan") bindPlan(); if(v==="monitor") bindMonitor();
+  if(v==="browse") bindBrowse(); if(v==="note"){ bindNote(); bindReview(); bindZoom(); } if(v==="plan") bindPlan(); if(v==="monitor") bindMonitor();
 }
 function refresh(){ // re-render unless the viewer is typing or drawing
   if(HWS.drawing || Date.now()-HWS.last<1500){ clearTimeout(refresh._t); refresh._t=setTimeout(refresh,1600); return; }
