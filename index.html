@@ -702,7 +702,7 @@ function toast(m){ const t=document.createElement("div"); t.className="toast"; t
 let D = null;            // dataset
 let Q = {}, R = {};      // by id
 const S = { answers:{}, settings:{}, days:{} };  // user state
-const ui = { view:"home", note:null, f:{ch:"",area:"",row:"",years:[],rounds:[],ses:[],type:"",status:"",kw:"",sort:"hot"}, sub:"answer" };
+const ui = { view:"home", note:null, f:{ch:"",area:"",row:"",years:[],rounds:[],ses:[],type:"",status:"",kw:"",sort:"hot",st:"",day:""}, sub:"answer" };
 
 /* ---------------- storage: 계정 db(개인 전용) + 브라우저 캐시 ---------------- */
 const LS = "qe-note-v1";
@@ -817,7 +817,7 @@ async function doReset(){
   const now=Date.now(), t=todayStr();
   const oldIds=[...(Cloud.ids||[])].filter(x=>x.startsWith("a_")||x.startsWith("h_"));
   wipeLocal(); S.settings={start:t, epoch:now, u:now};
-  ui.note=null; ui.sub="answer"; ui.f={ch:"",area:"",row:"",years:[],rounds:[],ses:[],type:"",status:"",kw:"",sort:"hot"};
+  ui.note=null; ui.sub="answer"; ui.f={ch:"",area:"",row:"",years:[],rounds:[],ses:[],type:"",status:"",kw:"",sort:"hot",st:"",day:""};
   lsSave(); cloudWrite("settings"); cloudWrite("days");
   if(location.hash!=="#plan") location.hash="#plan"; else render();
   toast(`초기화했습니다. 오늘(${md(t)})부터 D-${diffDays(t,EXAM)} 기준으로 계획을 새로 짰습니다`);
@@ -945,10 +945,16 @@ function filtered(){
     if(f.ses.length && !f.ses.includes(q.s)) return false;
     if(f.type && q.ty!==f.type) return false;
     if(f.status && status(q.id)!==f.status) return false;
+    if(f.st||f.day){ const sd=sdOf(q.id);
+      if(f.day){ if(!sd.includes(f.day)) return false; }
+      else if(f.st==="none"){ if(sd.length) return false; }
+      else if(!sd.length) return false;
+      else if(f.st!=="all"){ const n=+f.st; if(sd[sd.length-1] < addDays(todayStr(),-(n-1))) return false; } }
     if(kw && !(q.t.toLowerCase().includes(kw) || rowLabel(R[q.k]).toLowerCase().includes(kw) || R[q.k].area.toLowerCase().includes(kw))) return false;
     return true;
   });
-  if(f.sort==="hot") list.sort((a,b)=>R[b.k].count-R[a.k].count || b.r-a.r || a.s-b.s || a.n-b.n);
+  if(f.sort==="recent") list.sort((a,b)=>(sdOf(b.id).slice(-1)[0]||"").localeCompare(sdOf(a.id).slice(-1)[0]||"") || b.r-a.r || a.s-b.s || a.n-b.n);
+  else if(f.sort==="hot") list.sort((a,b)=>R[b.k].count-R[a.k].count || b.r-a.r || a.s-b.s || a.n-b.n);
   else if(f.sort==="new") list.sort((a,b)=>b.r-a.r || a.s-b.s || a.n-b.n);
   else list.sort((a,b)=>a.r-b.r || a.s-b.s || a.n-b.n);
   return list;
@@ -972,22 +978,28 @@ function viewBrowse(){
        <label class="f" style="flex:1">유형<select id="fType"><option value="">전체</option><option value="desc" ${f.type==="desc"?"selected":""}>서술</option><option value="calc" ${f.type==="calc"?"selected":""}>계산</option></select></label>
        <label class="f" style="flex:1">상태<select id="fSt"><option value="">전체</option><option value="none" ${f.status==="none"?"selected":""}>미작성</option><option value="draft" ${f.status==="draft"?"selected":""}>작성</option><option value="rev" ${f.status==="rev"?"selected":""}>첨삭완료</option></select></label>
      </div>
+     <div class="f small muted" style="border-top:1px solid var(--line);padding-top:8px">내 학습 기록
+       <select id="fStudy" aria-label="학습 기간"><option value="">전체 문항</option><option value="all" ${f.st==="all"?"selected":""}>학습한 문항 전부</option><option value="1" ${f.st==="1"?"selected":""}>오늘 학습</option><option value="7" ${f.st==="7"?"selected":""}>최근 7일 학습</option><option value="30" ${f.st==="30"?"selected":""}>최근 30일 학습</option><option value="none" ${f.st==="none"?"selected":""}>아직 학습 안 한 문항</option></select>
+       <label class="f" style="margin-top:6px">특정 날짜에 학습한 문항<input type="date" id="fDay" value="${esc(f.day||"")}" max="${todayStr()}"></label>
+     </div>
      <button class="btn" id="fReset">필터 초기화</button>
    </aside>
    <section class="stack" style="min-width:0">
      <div class="row">
        <input type="search" id="fKw" placeholder="키워드 검색 (예: 스킵로트, OEE, 카노)" value="${esc(f.kw)}" style="flex:1;min-width:180px">
-       <select id="fSort" aria-label="정렬"><option value="hot" ${f.sort==="hot"?"selected":""}>빈출순</option><option value="new" ${f.sort==="new"?"selected":""}>최신 회차순</option><option value="old" ${f.sort==="old"?"selected":""}>오래된 회차순</option></select>
+       <select id="fSort" aria-label="정렬"><option value="recent" ${f.sort==="recent"?"selected":""}>최근 학습순</option><option value="hot" ${f.sort==="hot"?"selected":""}>빈출순</option><option value="new" ${f.sort==="new"?"selected":""}>최신 회차순</option><option value="old" ${f.sort==="old"?"selected":""}>오래된 회차순</option></select>
      </div>
      <div class="row small muted" style="justify-content:space-between"><span class="num">${list.length}문항</span>${f.row?`<span>${hotTag(R[f.row])}</span>`:""}</div>
      <div class="stack" id="qlist">${list.slice(0,ui.limit||60).map(qCard).join("") || `<div class="panel empty">조건에 맞는 기출문제가 없습니다. 필터를 줄여 보세요.</div>`}</div>
      ${list.length>(ui.limit||60)?`<button class="btn" id="more">더 보기 (${list.length-(ui.limit||60)}문항 남음)</button>`:""}
    </section></div>`;
 }
+function studyLine(id){ const sd=sdOf(id); if(!sd.length) return ""; const f=d=>+d.slice(5,7)+"/"+ +d.slice(8,10); const sc=lastScore(id);
+  return `<div class="small" style="margin-top:4px;color:var(--navy)">학습 ${sd.length}회 · 마지막 ${f(sd[sd.length-1])}${sd.length>1?" (처음 "+f(sd[0])+")":""}${sc!=null?" · 첨삭 "+sc+"점":""}</div>`; }
 function qCard(q){
   const r=R[q.k];
   return `<a class="qcard" href="#note-${q.id}"><div class="meta"><span class="rid">제${q.r}회</span><span>${q.y}</span><span>${q.s}교시 ${q.n}번</span><span>${q.p}점</span>${typeTag(q)}${stTag(q.id)}${r.count>=4?hotTag(r):""}</div>
-   <div class="txt">${esc(q.t)}</div><div class="cls">${esc(chName(q.ch))} › ${esc(r.area)} › ${esc(r.topic)}</div></a>`;
+   <div class="txt">${esc(q.t)}</div><div class="cls">${esc(chName(q.ch))} › ${esc(r.area)} › ${esc(r.topic)}</div>${studyLine(q.id)}</a>`;
 }
 function bindBrowse(){
   const f=ui.f, re=()=>{ui.limit=60; render();};
@@ -997,8 +1009,10 @@ function bindBrowse(){
   $("#fType").onchange=e=>{f.type=e.target.value;re();};
   $("#fSt").onchange=e=>{f.status=e.target.value;re();};
   $("#fSort").onchange=e=>{f.sort=e.target.value;re();};
+  $("#fStudy").onchange=e=>{f.st=e.target.value; f.day=""; if(f.st&&f.st!=="none") f.sort="recent"; re();};
+  $("#fDay").onchange=e=>{f.day=e.target.value; f.st=""; if(f.day) f.sort="recent"; re();};
   let kt; $("#fKw").oninput=e=>{clearTimeout(kt); kt=setTimeout(()=>{f.kw=e.target.value; const pos=e.target.selectionStart; re(); const k=$("#fKw"); k.focus(); k.setSelectionRange(pos,pos);},250);};
-  $("#fReset").onclick=()=>{Object.assign(f,{ch:"",area:"",row:"",years:[],rounds:[],ses:[],type:"",status:"",kw:""}); re();};
+  $("#fReset").onclick=()=>{Object.assign(f,{ch:"",area:"",row:"",years:[],rounds:[],ses:[],type:"",status:"",kw:"",st:"",day:""}); re();};
   document.querySelectorAll("[data-chip]").forEach(b=>b.onclick=()=>{ const g=b.dataset.chip; let v=b.dataset.val; if(g==="ses"||g==="rounds") v=+v; const a=f[g]; const i=a.indexOf(v); i>=0?a.splice(i,1):a.push(v); re(); });
   const m=$("#more"); if(m) m.onclick=()=>{ui.limit=(ui.limit||60)+60; render();};
 }
