@@ -1058,7 +1058,7 @@ function viewNote(){
     </div>
     <div id="revOut"></div>`;
   else if(ui.sub==="review") body=reviewHtml(a);
-  else if(ui.sub==="model") body=`<div class="row" style="margin-bottom:10px"><button class="btn pen" id="modelBtn" ${JOB["model:"+id]?"disabled":""}>${a.model?"모범답안 다시 만들기":"모범답안 만들기"}</button>${a.model&&!JOB["model:"+id]?`<button class="btn" id="mdPdf">PDF로 저장</button><button class="btn" id="mdXls">엑셀로 저장</button>`:""}<span class="small muted">${q.p===10?"1교시 단답형 1~1.5페이지":"논술형 3페이지"} 분량의 고득점 기준 답안을 서론·본론·결론 구성과 도표를 넣어 작성합니다.${a.expl?" (해설서 내용을 참고합니다)":""}</span></div>${mem?`<div class="panel" style="margin:0 0 10px;padding:10px 12px;background:var(--navy-weak)"><div class="small" style="line-height:1.6"><b>품질경영 학습 순서</b> ① 모범답안을 읽고 구조와 핵심 키워드를 암기 → ② 「내 답안」에서 보지 않고 써 보기 → ③ AI 첨삭으로 빠진 부분 확인 ${a.model&&!JOB["model:"+id]?`<button class="btn" id="goAns" style="margin-left:8px">암기했으면 답안 쓰기 →</button>`:""}</div></div>`:""}<div id="modelOut" class="md">${JOB["model:"+id]?(JOB["model:"+id].html||`<div class="loading"><span class="dot"></span>모범답안을 만드는 중입니다…</div>`):a.model?mdHtml(a.model):`<div class="muted small">아직 모범답안이 없습니다. 해설서를 먼저 만들면 더 정확합니다.</div>`}</div>`;
+  else if(ui.sub==="model") body=`<div class="row" style="margin-bottom:10px"><button class="btn pen" id="modelBtn" ${JOB["model:"+id]?"disabled":""}>${a.model?"모범답안 다시 만들기":"모범답안 만들기"}</button>${a.model&&!JOB["model:"+id]?`<button class="btn" id="mdPdf">PDF로 저장</button><button class="btn" id="mdXls">엑셀로 저장</button>`:""}<span class="small muted">${q.p===10?"1교시 단답형 1~1.5페이지":"논술형 3페이지"} 분량의 고득점 기준 답안을 서론·본론·결론 구성과 도표를 넣어 작성합니다.${a.expl?" (해설서 내용을 참고합니다)":""}</span></div>${mem?`<div class="panel" style="margin:0 0 10px;padding:10px 12px;background:var(--navy-weak)"><div class="small" style="line-height:1.6"><b>품질경영 학습 순서</b> ① 모범답안을 읽고 구조와 핵심 키워드를 암기 → ② 「내 답안」에서 보지 않고 써 보기 → ③ AI 첨삭으로 빠진 부분 확인 ${a.model&&!JOB["model:"+id]?`<button class="btn" id="goAns" style="margin-left:8px">암기했으면 답안 쓰기 →</button>`:""}</div></div>`:""}${a.model&&!JOB["model:"+id]?`<details class="panel" style="margin:0 0 10px;padding:8px 12px"><summary class="small" style="cursor:pointer;color:var(--navy);font-weight:600">내용 추가·수정 요청 / 직접 편집</summary><div style="margin-top:8px"><textarea id="mdReq" rows="3" style="width:100%" placeholder="예) 서론에 ISO 9001:2015 품질경영 7원칙을 추가하고, 결론에 실무 적용 사례 1개를 넣어 주세요"></textarea><div class="row" style="margin-top:6px"><button class="btn pen" id="mdReqBtn">요청 반영해 다시 쓰기</button><button class="btn" id="mdEditBtn">직접 편집</button>${a.modelPrev?`<button class="btn" id="mdUndo">이전 버전으로 되돌리기</button>`:""}</div><div class="small muted" style="margin-top:4px">요청을 반영하면 현재 모범답안을 바탕으로 전체를 다시 씁니다. 마음에 들지 않으면 되돌릴 수 있습니다.</div></div></details>`:""}<div id="modelOut" class="md">${JOB["model:"+id]?(JOB["model:"+id].html||`<div class="loading"><span class="dot"></span>모범답안을 만드는 중입니다…</div>`):a.model?mdHtml(a.model):`<div class="muted small">아직 모범답안이 없습니다. 해설서를 먼저 만들면 더 정확합니다.</div>`}</div>`;
   else if(ui.sub==="expl") body=`<div class="row" style="margin-bottom:10px"><button class="btn pen" id="explBtn" ${JOB["expl:"+id]?"disabled":""}>${a.expl?"해설서 다시 만들기":"해설서 만들기"}</button><span class="small muted">출제 의도, 모범 답안 목차, 핵심 키워드를 정리하고 답안에 넣을 도표·그림을 직접 그려 줍니다.</span></div><div id="explOut" class="md">${JOB["expl:"+id]?(JOB["expl:"+id].html||`<div class="loading"><span class="dot"></span>해설서를 만드는 중입니다…</div>`):a.expl?mdHtml(a.expl):`<div class="muted small">아직 해설서가 없습니다.</div>`}</div>`;
   else body=`<div class="today-list">${sibs.map(x=>todayItem(x)).join("")||`<div class="muted small">같은 소문항의 다른 기출이 없습니다.</div>`}</div>`;
   if(mem&&ui.sub==="answer"&&a.model) body+=`<details class="peek" style="margin-top:12px"><summary class="small" style="cursor:pointer;color:var(--navy);font-weight:600">막힐 때 모범답안 다시 보기</summary><div class="md" style="margin-top:8px">${mdHtml(a.model)}</div></details>`;
@@ -1100,6 +1100,13 @@ function bindNote(){
   }
   const eb=$("#explBtn"); if(eb) eb.onclick=()=>doExpl(id);
   const mb=$("#modelBtn"); if(mb) mb.onclick=()=>doModel(id);
+  const mq=$("#mdReqBtn"); if(mq) mq.onclick=()=>{ const t=($("#mdReq").value||"").trim(); if(!t){ toast("추가하거나 고치고 싶은 내용을 적어 주세요"); return; } doModel(id,t); };
+  const mu=$("#mdUndo"); if(mu) mu.onclick=()=>{ const a=S.answers[id]; if(!a||!a.modelPrev) return; const cur=a.model; a.model=a.modelPrev; a.modelPrev=cur; a.modelT=Date.now(); saveAnswer(id); render(); toast("이전 버전으로 되돌렸습니다 (다시 누르면 방금 버전으로 돌아갑니다)"); };
+  const me=$("#mdEditBtn"); if(me) me.onclick=()=>{ const a=S.answers[id], o=$("#modelOut"); if(!a||!o) return;
+    o.innerHTML=`<textarea id="mdTa" rows="24" style="width:100%;font-family:var(--f-mono,monospace);font-size:13px;line-height:1.6" spellcheck="false"></textarea><div class="row" style="margin-top:6px"><button class="btn pen" id="mdSave">저장</button><button class="btn" id="mdCancel">취소</button><span class="small muted">#### 제목, 번호, - 글머리, **굵게**, \`\`\`fig 그림 블록을 그대로 쓸 수 있습니다.</span></div>`;
+    $("#mdTa").value=a.model; $("#mdTa").focus();
+    $("#mdCancel").onclick=()=>render();
+    $("#mdSave").onclick=()=>{ const v=$("#mdTa").value.trim(); if(!v){ toast("내용이 비어 있습니다"); return; } if(v!==a.model){ a.modelPrev=a.model; a.model=v; a.modelT=Date.now(); markStudy(id); saveAnswer(id); } render(); toast("저장했습니다"); }; };
   const ga=$("#goAns"); if(ga) ga.onclick=()=>{ ui.sub="answer"; render(); };
   const mp=$("#mdPdf"); if(mp) mp.onclick=()=>exportModel(id,"pdf",mp);
   const mx=$("#mdXls"); if(mx) mx.onclick=()=>exportModel(id,"xlsx",mx);
@@ -1497,7 +1504,7 @@ ${FIGGUIDE}
     afterStudy(id,b0);
   }catch(e){ delete JOB[key]; if(here()){ const o=$("#explOut"); if(o) o.innerHTML=`<div class="redbox">${sampleErr(e)}</div>`; setBtn(false); } else toast("해설서 만들기에 실패했습니다. 해당 문항 해설서 탭에서 다시 시도하세요"); }
 }
-async function doModel(id){
+async function doModel(id,req){
   const q=Q[id], key="model:"+id, b0=sdCount(id); if(JOB[key]) return; JOB[key]={html:""};
   const here=()=>ui.view==="note"&&ui.note===id&&ui.sub==="model";
   const put=h=>{ if(JOB[key]) JOB[key].html=h; if(here()){ const o=$("#modelOut"); if(o) o.innerHTML=h; } };
@@ -1506,9 +1513,17 @@ async function doModel(id){
   const sample=await getSample();
   if(!sample){ delete JOB[key]; if(here()){ $("#modelOut").innerHTML=`<div class="redbox">모범답안은 claude.ai에서 이 페이지를 열었을 때 만들 수 있습니다.</div>`; setBtn(false); } return; }
   let att; try{ att=await withQImage(sample,id,null); }catch(e){ att={images:null,note:""}; }
-  const A=S.answers[id]||{}, ex=A.expl?"\n[참고: 이미 만든 해설서(출제 의도·목차·키워드)]\n"+A.expl.replace(/```fig[\s\S]*?```/g,"").slice(0,3500)+"\n":"";
+  const A=S.answers[id]||{}, prevModel=A.model||"", ex=A.expl?"\n[참고: 이미 만든 해설서(출제 의도·목차·키워드)]\n"+A.expl.replace(/```fig[\s\S]*?```/g,"").slice(0,3500)+"\n":"";
   const prompt=`당신은 품질관리기술사 시험 채점위원 경력이 있는 합격 답안 작성 전문가입니다. 아래 기출문제에 대해 고득점(상위권) 기준의 모범답안을 한국어로 작성하세요. KS·ISO 표준 번호와 공식은 정확히 쓰고, 확실하지 않은 수치는 쓰지 마세요. 수식은 되도록 일반 문자로 쓰고(예: R², eᵢ, Σ(xᵢ−x̄)², σ/√n), 분수·적분처럼 복잡한 식만 $…$ 안에 LaTeX로 쓰세요.${att.note}
 ${qContext(q)}${ex}
+${req?`
+[현재 모범답안]
+${prevModel}
+
+[수험생의 추가·수정 요청]
+${req}
+위 현재 모범답안을 바탕으로 수험생의 요청을 반영해 모범답안 전체를 다시 작성하세요. 요청과 무관한 좋은 부분은 유지하고, 아래 작성 기준과 분량은 그대로 지키세요.
+`:""}
 작성 기준:
 - 수험생이 답안지에 그대로 옮겨 쓸 수 있는 답안 본문입니다. 해설·설명 문장이 아니라 답안 문장(개조식, 명사형 종결)으로 쓰세요.
 - ${q.p===10?"1교시 10점: 1~1.5페이지. 정의(1~2줄) → 핵심 내용(구성요소·특징·절차·공식 중 문제에 맞게 3~5항목) → 도표 또는 그림 1개 → 실무 적용·유의사항 1~2줄.":"25점 논술: 3페이지. 서론(배경·정의 3~4줄) → 본론(대제목 3~5개, 각 대제목 아래 소제목과 핵심 문장, 비교표·도식 1~3개) → 결론(핵심 요약과 기술사로서의 견해·적용 방안 2~3줄)."}
@@ -1525,7 +1540,7 @@ ${FIGGUIDE}
 (시험장에서 이 답안을 ${q.p===10?"약 12~15분":"약 30~35분"} 안에 쓰는 순서와 분량 팁 2~3줄)`;
   try{
     const res=await sample(prompt,{modelTier:"complex",...(att.images?{images:att.images}:{}),onText:({text})=>{ put(mdHtml(text)); }});
-    const a=S.answers[id]||(S.answers[id]={}); a.model=res.text; a.modelT=Date.now();
+    const a=S.answers[id]||(S.answers[id]={}); if(prevModel&&req) a.modelPrev=prevModel; a.model=res.text; a.modelT=Date.now();
     delete JOB[key]; markStudy(id); saveAnswer(id); bumpDay("x");
     if(here()){ render(); } else toast("모범답안이 완성되었습니다 · 제"+q.r+"회 "+q.s+"교시 "+q.n+"번");
     afterStudy(id,b0);
