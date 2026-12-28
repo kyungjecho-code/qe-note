@@ -791,7 +791,7 @@ const BK_DAYS=7;
 function bkAge(){ const b=S.settings.bk; return b? Math.floor((Date.now()-b)/864e5) : null; }
 function bkLabel(){ const b=S.settings.bk; if(!b) return "아직 백업하지 않았습니다"; const d=new Date(b), n=bkAge(); return "마지막 백업: "+(d.getMonth()+1)+"/"+d.getDate()+" ("+(n===0?"오늘":n+"일 전")+")"; }
 async function bkCheck(){
-  const has=Object.values(S.answers).some(a=>(a.text||"").trim()||a.reviews||a.expl);
+  const has=Object.values(S.answers).some(a=>(a.text||"").trim()||a.reviews||a.expl||a.model);
   if(!has || document.getElementById("modal")) return;
   const n=bkAge(); if(n!==null && n<BK_DAYS) return;
   if(n===null){ const first=Math.min(...Object.values(S.answers).map(a=>a.first||a.u||Date.now())); if(Date.now()-first<BK_DAYS*864e5) return; }
@@ -1030,7 +1030,7 @@ function viewNote(){
   const q=Q[id], r=R[q.k], a=S.answers[id]||{};
   const sibs=r.qids.filter(x=>x!==id).sort((x,y)=>Q[y].r-Q[x].r);
   const target=q.p===10?9:22;
-  const tabs=[["answer","내 답안"],["review",`첨삭${a.reviews&&a.reviews.length?" ("+a.reviews.length+")":""}`],["expl","해설서"],["sib",`같은 주제 기출 (${sibs.length})`]];
+  const tabs=[["answer","내 답안"],["review",`첨삭${a.reviews&&a.reviews.length?" ("+a.reviews.length+")":""}`],["expl","해설서"],["model",`모범답안${a.model?" ✓":""}`],["sib",`같은 주제 기출 (${sibs.length})`]];
   let body="";
   if(ui.sub==="answer" && hwOn()) body=hwBody(id,q,a,target);
   else if(ui.sub==="answer") body=`
@@ -1055,6 +1055,7 @@ function viewNote(){
     </div>
     <div id="revOut"></div>`;
   else if(ui.sub==="review") body=reviewHtml(a);
+  else if(ui.sub==="model") body=`<div class="row" style="margin-bottom:10px"><button class="btn pen" id="modelBtn" ${JOB["model:"+id]?"disabled":""}>${a.model?"모범답안 다시 만들기":"모범답안 만들기"}</button><span class="small muted">${q.p===10?"1교시 단답형 1~1.5페이지":"논술형 3페이지"} 분량의 고득점 기준 답안을 서론·본론·결론 구성과 도표를 넣어 작성합니다.${a.expl?" (해설서 내용을 참고합니다)":""}</span></div><div id="modelOut" class="md">${JOB["model:"+id]?(JOB["model:"+id].html||`<div class="loading"><span class="dot"></span>모범답안을 만드는 중입니다…</div>`):a.model?mdHtml(a.model):`<div class="muted small">아직 모범답안이 없습니다. 해설서를 먼저 만들면 더 정확합니다.</div>`}</div>`;
   else if(ui.sub==="expl") body=`<div class="row" style="margin-bottom:10px"><button class="btn pen" id="explBtn" ${JOB["expl:"+id]?"disabled":""}>${a.expl?"해설서 다시 만들기":"해설서 만들기"}</button><span class="small muted">출제 의도, 모범 답안 목차, 핵심 키워드를 정리하고 답안에 넣을 도표·그림을 직접 그려 줍니다.</span></div><div id="explOut" class="md">${JOB["expl:"+id]?(JOB["expl:"+id].html||`<div class="loading"><span class="dot"></span>해설서를 만드는 중입니다…</div>`):a.expl?mdHtml(a.expl):`<div class="muted small">아직 해설서가 없습니다.</div>`}</div>`;
   else body=`<div class="today-list">${sibs.map(x=>todayItem(x)).join("")||`<div class="muted small">같은 소문항의 다른 기출이 없습니다.</div>`}</div>`;
   const idx=filtered().map(x=>x.id), pos=idx.indexOf(id);
@@ -1094,6 +1095,7 @@ function bindNote(){
     bindTimer(q);
   }
   const eb=$("#explBtn"); if(eb) eb.onclick=()=>doExpl(id);
+  const mb=$("#modelBtn"); if(mb) mb.onclick=()=>doModel(id);
   $("#anBtn").onclick=()=>openAnal(id,false);
   $("#markBtn").onclick=()=>{ if(!markStudy(id)){ openAnal(id,false); toast("오늘 이미 학습으로 기록된 문항입니다"); return; } saveAnswer(id); bumpDay("e"); render(); openAnal(id,true); };
 }
@@ -1436,6 +1438,24 @@ function bindReview(){
   document.querySelectorAll("[data-rv]").forEach(b=>b.onclick=()=>{ ui.revIdx=+b.dataset.rv; render(); });
   const u=$("#useOutline"); if(u) u.onclick=()=>{ const a=S.answers[ui.note]; const rs=a.reviews; const v=rs[ui.revIdx!=null&&rs[ui.revIdx]?ui.revIdx:rs.length-1]; a.draft=((a.text||"")+"\n\n[첨삭 반영 목차]\n"+v.outline.join("\n")).trim(); lsSave(); ui.sub="answer"; render(); const ta=$("#ans"); if(ta){ ta.value=a.draft; ta.focus(); } toast("목차를 붙였습니다. 다듬은 뒤 저장하세요"); };
 }
+const FIGGUIDE=`공통 키: "type", "title"(그림 제목), "search"(이 그림을 이미지 검색할 한국어 키워드 2~4단어), "caption"(선택, 한 줄 설명)
+type별 키 — 맞는 type이 있으면 반드시 그 type을 쓰세요:
+- control_chart: ucl, cl, lcl(없으면 null), points(타점값 배열, 모르면 생략), xlabel, ylabel
+- oc_curve: n, c (또는 curves:[{n,c,label}] 비교), aql(%), ltpd(%), dist:"poisson"|"binomial"
+- pareto: items:[{name,value}], unit
+- fishbone: effect(특성), causes:[{name, items:[요인 최대 4개]}] 최대 6개(4M1E 등)
+- normal: mean, sd(둘 다 생략하면 μ·σ 기호로 표시), lsl, usl, shade:"out"|"in"|"none", curves:[{mean,sd,label}](분포 이동·비교), marks:[{x,label}]
+- histogram: data:[측정값 …] 또는 bins:[{label,count}], lsl, usl
+- bar: items:[{name,value}], unit, xlabel, ylabel
+- line: series:[{name, points:[[x,y],…]}], xlabel, ylabel, vlines:[{x,label}], hlines:[{y,label}]
+- scatter: points:[[x,y],…], xlabel, ylabel, fit:true(회귀직선)
+- bathtub(욕조곡선), quality_cost(품질비용 곡선), kano(카노 모델): type만 쓰면 됨
+- cycle: steps:[{name,desc}], center (PDCA·DMAIC 같은 순환)
+- flow: steps:[{name,desc}] (절차·흐름도)
+- tree: root, children:[{name, children:[…]}] (계통도·체계도·분류)
+- quadrant: xlabel, ylabel, quads:{tl,tr,bl,br}, points:[{x,y,label}] (x,y는 0~1)
+- table: headers:[…], rows:[[…],…] (비교표)
+- svg: 위 어디에도 맞지 않을 때만. {"type":"svg","title":"…","search":"…","svg":"<svg viewBox='0 0 600 360' xmlns='http://www.w3.org/2000/svg'>…</svg>"} — 흰 바탕에 검은 선과 글자, 글자 크기 14 이상, 외부 이미지·스크립트·style 태그 금지, 속성 따옴표는 작은따옴표`;
 async function doExpl(id){
   const q=Q[id], key="expl:"+id, b0=sdCount(id); if(JOB[key]) return; JOB[key]={html:""};
   const here=()=>ui.view==="note"&&ui.note===id&&ui.sub==="expl";
@@ -1459,24 +1479,7 @@ ${sibs||"- 없음"}
 (쉼표로 구분)
 #### 그려 넣을 도표·그림
 (이 절에서는 답안에 넣을 그림 1~3개를 직접 그리세요. 그림마다 \`\`\`fig 코드블록 안에 JSON 객체 하나만 쓰고, 블록 바로 아래에 '답안지에 손으로 그릴 때 요령'을 한 줄로 쓰세요. 수험생이 답안지에 따라 그릴 수 있게 단순하게 그리세요. 수치는 문제에 주어진 값이나 교과서 예시값을 쓰세요.)
-공통 키: "type", "title"(그림 제목), "search"(이 그림을 이미지 검색할 한국어 키워드 2~4단어), "caption"(선택, 한 줄 설명)
-type별 키 — 맞는 type이 있으면 반드시 그 type을 쓰세요:
-- control_chart: ucl, cl, lcl(없으면 null), points(타점값 배열, 모르면 생략), xlabel, ylabel
-- oc_curve: n, c (또는 curves:[{n,c,label}] 비교), aql(%), ltpd(%), dist:"poisson"|"binomial"
-- pareto: items:[{name,value}], unit
-- fishbone: effect(특성), causes:[{name, items:[요인 최대 4개]}] 최대 6개(4M1E 등)
-- normal: mean, sd(둘 다 생략하면 μ·σ 기호로 표시), lsl, usl, shade:"out"|"in"|"none", curves:[{mean,sd,label}](분포 이동·비교), marks:[{x,label}]
-- histogram: data:[측정값 …] 또는 bins:[{label,count}], lsl, usl
-- bar: items:[{name,value}], unit, xlabel, ylabel
-- line: series:[{name, points:[[x,y],…]}], xlabel, ylabel, vlines:[{x,label}], hlines:[{y,label}]
-- scatter: points:[[x,y],…], xlabel, ylabel, fit:true(회귀직선)
-- bathtub(욕조곡선), quality_cost(품질비용 곡선), kano(카노 모델): type만 쓰면 됨
-- cycle: steps:[{name,desc}], center (PDCA·DMAIC 같은 순환)
-- flow: steps:[{name,desc}] (절차·흐름도)
-- tree: root, children:[{name, children:[…]}] (계통도·체계도·분류)
-- quadrant: xlabel, ylabel, quads:{tl,tr,bl,br}, points:[{x,y,label}] (x,y는 0~1)
-- table: headers:[…], rows:[[…],…] (비교표)
-- svg: 위 어디에도 맞지 않을 때만. {"type":"svg","title":"…","search":"…","svg":"<svg viewBox='0 0 600 360' xmlns='http://www.w3.org/2000/svg'>…</svg>"} — 흰 바탕에 검은 선과 글자, 글자 크기 14 이상, 외부 이미지·스크립트·style 태그 금지, 속성 따옴표는 작은따옴표
+${FIGGUIDE}
 #### ${q.ty==="calc"?"풀이 과정과 정답":"실무 적용 사례와 기술사 견해"}
 #### 연관 기출과 함께 외울 내용`;
   try{
@@ -1486,6 +1489,40 @@ type별 키 — 맞는 type이 있으면 반드시 그 type을 쓰세요:
     if(here()){ render(); } else toast("해설서가 완성되었습니다 · 제"+q.r+"회 "+q.s+"교시 "+q.n+"번");
     afterStudy(id,b0);
   }catch(e){ delete JOB[key]; if(here()){ const o=$("#explOut"); if(o) o.innerHTML=`<div class="redbox">${sampleErr(e)}</div>`; setBtn(false); } else toast("해설서 만들기에 실패했습니다. 해당 문항 해설서 탭에서 다시 시도하세요"); }
+}
+async function doModel(id){
+  const q=Q[id], key="model:"+id, b0=sdCount(id); if(JOB[key]) return; JOB[key]={html:""};
+  const here=()=>ui.view==="note"&&ui.note===id&&ui.sub==="model";
+  const put=h=>{ if(JOB[key]) JOB[key].html=h; if(here()){ const o=$("#modelOut"); if(o) o.innerHTML=h; } };
+  const setBtn=(dis)=>{ if(!here()) return; const b=$("#modelBtn"); if(b) b.disabled=dis; };
+  setBtn(true); put(`<div class="loading"><span class="dot"></span>모범답안을 만드는 중입니다…</div>`);
+  const sample=await getSample();
+  if(!sample){ delete JOB[key]; if(here()){ $("#modelOut").innerHTML=`<div class="redbox">모범답안은 claude.ai에서 이 페이지를 열었을 때 만들 수 있습니다.</div>`; setBtn(false); } return; }
+  let att; try{ att=await withQImage(sample,id,null); }catch(e){ att={images:null,note:""}; }
+  const A=S.answers[id]||{}, ex=A.expl?"\n[참고: 이미 만든 해설서(출제 의도·목차·키워드)]\n"+A.expl.replace(/```fig[\s\S]*?```/g,"").slice(0,3500)+"\n":"";
+  const prompt=`당신은 품질관리기술사 시험 채점위원 경력이 있는 합격 답안 작성 전문가입니다. 아래 기출문제에 대해 고득점(상위권) 기준의 모범답안을 한국어로 작성하세요. KS·ISO 표준 번호와 공식은 정확히 쓰고, 확실하지 않은 수치는 쓰지 마세요. 수식은 되도록 일반 문자로 쓰고(예: R², eᵢ, Σ(xᵢ−x̄)², σ/√n), 분수·적분처럼 복잡한 식만 $…$ 안에 LaTeX로 쓰세요.${att.note}
+${qContext(q)}${ex}
+작성 기준:
+- 수험생이 답안지에 그대로 옮겨 쓸 수 있는 답안 본문입니다. 해설·설명 문장이 아니라 답안 문장(개조식, 명사형 종결)으로 쓰세요.
+- ${q.p===10?"1교시 10점: 1~1.5페이지. 정의(1~2줄) → 핵심 내용(구성요소·특징·절차·공식 중 문제에 맞게 3~5항목) → 도표 또는 그림 1개 → 실무 적용·유의사항 1~2줄.":"25점 논술: 3페이지. 서론(배경·정의 3~4줄) → 본론(대제목 3~5개, 각 대제목 아래 소제목과 핵심 문장, 비교표·도식 1~3개) → 결론(핵심 요약과 기술사로서의 견해·적용 방안 2~3줄)."}
+- ${q.ty==="calc"?"계산 문제는 주어진 값, 사용 공식, 계산 단계, 최종 답(단위 포함), 결과 해석 순으로 풀이 과정을 빠짐없이 쓰세요.":"정의는 KS·ISO 등 표준 용어에 맞추고, 항목은 번호 체계(1. 1) (1))로 계층화하세요."}
+- 그림이 들어갈 자리에 \`\`\`fig 코드블록(JSON 객체 하나)을 직접 넣어 본문 흐름 속에 배치하세요. 그림 블록 바로 아래에 '답안지에 그릴 때 요령'을 한 줄로 쓰세요. 수험생이 손으로 그릴 수 있게 단순하게 그리세요.
+${FIGGUIDE}
+
+형식(마크다운, 아래 제목을 그대로 사용):
+#### 모범답안
+(답안 본문. 위 기준대로 작성)
+#### 고득점 포인트
+(채점 시 가점이 되는 요소 3~5개: 핵심 키워드, 표준 인용, 도표, 실무 사례, 결론의 견해 등. 한 줄씩)
+#### 시간 배분과 작성 순서
+(시험장에서 이 답안을 ${q.p===10?"약 12~15분":"약 30~35분"} 안에 쓰는 순서와 분량 팁 2~3줄)`;
+  try{
+    const res=await sample(prompt,{modelTier:"complex",...(att.images?{images:att.images}:{}),onText:({text})=>{ put(mdHtml(text)); }});
+    const a=S.answers[id]||(S.answers[id]={}); a.model=res.text; a.modelT=Date.now();
+    delete JOB[key]; markStudy(id); saveAnswer(id); bumpDay("x");
+    if(here()){ render(); } else toast("모범답안이 완성되었습니다 · 제"+q.r+"회 "+q.s+"교시 "+q.n+"번");
+    afterStudy(id,b0);
+  }catch(e){ delete JOB[key]; if(here()){ const o=$("#modelOut"); if(o) o.innerHTML=`<div class="redbox">${sampleErr(e)}</div>`; setBtn(false); } else toast("모범답안 만들기에 실패했습니다. 해당 문항 모범답안 탭에서 다시 시도하세요"); }
 }
 /* ---------------- 해설서 그림: 도표 템플릿 + 자유 SVG ---------------- */
 const FIG={};
@@ -1854,7 +1891,7 @@ function sdOf(id){
   if(Array.isArray(a.sd)) return a.sd;
   const s=new Set(), add=t=>{ if(t) s.add(dstr(new Date(t))); };   // 예전 기록에서 학습일 복원
   if((a.text||"").trim()||a.img){ add(a.first); add(a.u); }
-  (a.reviews||[]).forEach(r=>add(r.t)); add(a.explT); (a.hist||[]).forEach(h=>add(h.t));
+  (a.reviews||[]).forEach(r=>add(r.t)); add(a.explT); add(a.modelT); (a.hist||[]).forEach(h=>add(h.t));
   return [...s].sort();
 }
 const sdCount=id=>sdOf(id).length;
