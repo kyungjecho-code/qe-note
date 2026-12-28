@@ -1055,7 +1055,7 @@ function viewNote(){
     </div>
     <div id="revOut"></div>`;
   else if(ui.sub==="review") body=reviewHtml(a);
-  else if(ui.sub==="model") body=`<div class="row" style="margin-bottom:10px"><button class="btn pen" id="modelBtn" ${JOB["model:"+id]?"disabled":""}>${a.model?"모범답안 다시 만들기":"모범답안 만들기"}</button><span class="small muted">${q.p===10?"1교시 단답형 1~1.5페이지":"논술형 3페이지"} 분량의 고득점 기준 답안을 서론·본론·결론 구성과 도표를 넣어 작성합니다.${a.expl?" (해설서 내용을 참고합니다)":""}</span></div><div id="modelOut" class="md">${JOB["model:"+id]?(JOB["model:"+id].html||`<div class="loading"><span class="dot"></span>모범답안을 만드는 중입니다…</div>`):a.model?mdHtml(a.model):`<div class="muted small">아직 모범답안이 없습니다. 해설서를 먼저 만들면 더 정확합니다.</div>`}</div>`;
+  else if(ui.sub==="model") body=`<div class="row" style="margin-bottom:10px"><button class="btn pen" id="modelBtn" ${JOB["model:"+id]?"disabled":""}>${a.model?"모범답안 다시 만들기":"모범답안 만들기"}</button>${a.model&&!JOB["model:"+id]?`<button class="btn" id="mdPdf">PDF로 저장</button><button class="btn" id="mdXls">엑셀로 저장</button>`:""}<span class="small muted">${q.p===10?"1교시 단답형 1~1.5페이지":"논술형 3페이지"} 분량의 고득점 기준 답안을 서론·본론·결론 구성과 도표를 넣어 작성합니다.${a.expl?" (해설서 내용을 참고합니다)":""}</span></div><div id="modelOut" class="md">${JOB["model:"+id]?(JOB["model:"+id].html||`<div class="loading"><span class="dot"></span>모범답안을 만드는 중입니다…</div>`):a.model?mdHtml(a.model):`<div class="muted small">아직 모범답안이 없습니다. 해설서를 먼저 만들면 더 정확합니다.</div>`}</div>`;
   else if(ui.sub==="expl") body=`<div class="row" style="margin-bottom:10px"><button class="btn pen" id="explBtn" ${JOB["expl:"+id]?"disabled":""}>${a.expl?"해설서 다시 만들기":"해설서 만들기"}</button><span class="small muted">출제 의도, 모범 답안 목차, 핵심 키워드를 정리하고 답안에 넣을 도표·그림을 직접 그려 줍니다.</span></div><div id="explOut" class="md">${JOB["expl:"+id]?(JOB["expl:"+id].html||`<div class="loading"><span class="dot"></span>해설서를 만드는 중입니다…</div>`):a.expl?mdHtml(a.expl):`<div class="muted small">아직 해설서가 없습니다.</div>`}</div>`;
   else body=`<div class="today-list">${sibs.map(x=>todayItem(x)).join("")||`<div class="muted small">같은 소문항의 다른 기출이 없습니다.</div>`}</div>`;
   const idx=filtered().map(x=>x.id), pos=idx.indexOf(id);
@@ -1096,6 +1096,8 @@ function bindNote(){
   }
   const eb=$("#explBtn"); if(eb) eb.onclick=()=>doExpl(id);
   const mb=$("#modelBtn"); if(mb) mb.onclick=()=>doModel(id);
+  const mp=$("#mdPdf"); if(mp) mp.onclick=()=>exportModel(id,"pdf",mp);
+  const mx=$("#mdXls"); if(mx) mx.onclick=()=>exportModel(id,"xlsx",mx);
   $("#anBtn").onclick=()=>openAnal(id,false);
   $("#markBtn").onclick=()=>{ if(!markStudy(id)){ openAnal(id,false); toast("오늘 이미 학습으로 기록된 문항입니다"); return; } saveAnswer(id); bumpDay("e"); render(); openAnal(id,true); };
 }
@@ -1523,6 +1525,177 @@ ${FIGGUIDE}
     if(here()){ render(); } else toast("모범답안이 완성되었습니다 · 제"+q.r+"회 "+q.s+"교시 "+q.n+"번");
     afterStudy(id,b0);
   }catch(e){ delete JOB[key]; if(here()){ const o=$("#modelOut"); if(o) o.innerHTML=`<div class="redbox">${sampleErr(e)}</div>`; setBtn(false); } else toast("모범답안 만들기에 실패했습니다. 해당 문항 모범답안 탭에서 다시 시도하세요"); }
+}
+/* ---------------- 모범답안 내보내기: PDF / 엑셀 (문제가 맨 위) ---------------- */
+const SUBC={"0":"₀","1":"₁","2":"₂","3":"₃","4":"₄","5":"₅","6":"₆","7":"₇","8":"₈","9":"₉",i:"ᵢ",j:"ⱼ",k:"ₖ",n:"ₙ",x:"ₓ"};
+const SUPC={"0":"⁰","1":"¹","2":"²","3":"³","4":"⁴","5":"⁵","6":"⁶","7":"⁷","8":"⁸","9":"⁹",n:"ⁿ","+":"⁺","-":"⁻"};
+function texPlain(t){
+  return String(t).replace(/\\(?:hat|bar|overline|tilde)\{([^}]*)\}/g,"$1̄").replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g,"($1)/($2)").replace(/\\sqrt\{([^}]*)\}/g,"√($1)")
+    .replace(/\\(?:text|mathrm|mathbf)\{([^}]*)\}/g,"$1").replace(/\\([A-Za-z]+)/g,(m,w)=>GREEK[w]||w)
+    .replace(/_\{?([0-9ijknx]+)\}?/g,(m,s)=>[...s].map(c=>SUBC[c]||c).join("")).replace(/\^\{?([0-9n+\-]+)\}?/g,(m,s)=>[...s].map(c=>SUPC[c]||c).join("")).replace(/[{}]/g,"");
+}
+const inlTxt=s=>String(s).replace(/\*\*(.+?)\*\*/g,"$1").replace(/`(.+?)`/g,"$1");
+function mdBlocks(src){
+  const blocks=[];
+  src=String(src||"").replace(/```([A-Za-z]*)[ \t]*\r?\n([\s\S]*?)```/g,(m,l,b)=>{ blocks.push(b); return `\n@@BLK${blocks.length-1}@@\n`; });
+  src=src.replace(/\$\$([\s\S]+?)\$\$/g,(m,t)=>texPlain(t)).replace(/\\\[([\s\S]+?)\\\]/g,(m,t)=>texPlain(t)).replace(/\\\((.+?)\\\)/g,(m,t)=>texPlain(t)).replace(/\$(?![\s$])([^$\n]+?)(?<![\s\\])\$(?!\d)/g,(m,t)=>texPlain(t));
+  const out=[]; let tbl=null, figN=0;
+  const flush=()=>{ if(tbl){ out.push({t:"tbl",rows:tbl}); tbl=null; } };
+  for(const ln of src.split("\n")){
+    const bk=ln.match(/^@@BLK(\d+)@@$/);
+    if(bk){ flush(); const spec=parseFig(blocks[+bk[1]]); if(spec&&typeof spec==="object"&&spec.type) out.push({t:"fig",spec,n:++figN}); else out.push({t:"p",s:blocks[+bk[1]],lv:0}); continue; }
+    const t=ln.trim();
+    if(/^\|.*\|$/.test(t)){ if(/^\|[\s:|-]+\|$/.test(t)) continue; (tbl||(tbl=[])).push(t.slice(1,-1).split("|").map(c=>inlTxt(c.trim()))); continue; }
+    flush();
+    const h=ln.match(/^#{1,6}\s+(.*)/); if(h){ out.push({t:"h",s:inlTxt(h[1])}); continue; }
+    const li=ln.match(/^(\s*)[-*•]\s+(.*)/); if(li){ out.push({t:"li",s:inlTxt(li[2]),lv:Math.min(2,Math.floor(li[1].length/2))}); continue; }
+    if(t) out.push({t:"p",s:inlTxt(t),lv:Math.min(3,Math.floor((ln.length-ln.trimStart().length)/2))});
+  }
+  flush(); return out;
+}
+function figTable(spec){ const hd=(spec.headers||spec.header||[]).map(String), rows=(spec.rows||[]).map(r=>(Array.isArray(r)?r:[r]).map(String)); return hd.length?[hd,...rows]:rows; }
+const EXLIGHT="--ink:#16233a;--muted:#5d6878;--navy:#1f3d7a;--navy-weak:#e6ecf7;--pen:#c8321f;--pen-weak:#fbe8e4;--ok:#1d7a4a;--warn:#a86a0d;--rule:#dfe4ea;--sheet:#fff;--sheet2:#f1f3f1;--f-body:'Malgun Gothic','Apple SD Gothic Neo',sans-serif;";
+async function figCanvas(spec){
+  const t=String(spec.type||"").toLowerCase();
+  let html=null; try{ html= t==="svg"?freeSvg(spec.svg): FIG[t]?FIG[t](spec):null; }catch(e){}
+  if(!html) return null;
+  const host=document.createElement("div"); host.setAttribute("style","position:fixed;left:-99999px;top:0;width:800px;"+EXLIGHT); host.innerHTML=html; document.body.appendChild(host);
+  try{
+    const svg=host.querySelector("svg"); if(!svg) return null;
+    const vb=(svg.getAttribute("viewBox")||"0 0 600 360").split(/[\s,]+/).map(Number), W=vb[2]||600, H=vb[3]||360;
+    const props=["fill","stroke","stroke-width","stroke-dasharray","stroke-linejoin","opacity","font-family","font-size","font-weight","text-anchor"];
+    svg.querySelectorAll("*").forEach(el=>{ const cs=getComputedStyle(el); el.setAttribute("style",props.map(p=>p+":"+cs.getPropertyValue(p)).join(";")); });
+    svg.removeAttribute("style"); svg.setAttribute("width",W); svg.setAttribute("height",H); svg.setAttribute("xmlns","http://www.w3.org/2000/svg");
+    const url="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(new XMLSerializer().serializeToString(svg));
+    const img=await new Promise((ok,no)=>{ const im=new Image(); im.onload=()=>ok(im); im.onerror=()=>no(new Error("svg")); im.src=url; });
+    const c=document.createElement("canvas"); c.width=W*2; c.height=H*2; const x=c.getContext("2d"); x.fillStyle="#fff"; x.fillRect(0,0,c.width,c.height); x.drawImage(img,0,0,c.width,c.height);
+    return {c,W,H};
+  }catch(e){ return null; } finally{ host.remove(); }
+}
+function qHead(q){ const r=R[q.k]; return { title:`제${q.r}회(${q.y}년) ${q.s}교시 ${q.n}번 · 배점 ${q.p}점`, cls:`${chName(q.ch)} > ${r.area} > ${r.topic}` }; }
+function exName(id,ext){ const q=Q[id]; return `모범답안_제${q.r}회_${q.s}교시_${q.n}번.${ext}`; }
+async function exSave(name,blob){
+  let dl=null; try{ dl=await window.claude?.use?.("downloads"); }catch(e){}
+  if(!dl){ toast("이 환경에서는 파일 저장을 쓸 수 없습니다"); return false; }
+  try{ await dl.save({filename:name,data:blob}); toast("저장했습니다 · "+name); return true; }
+  catch(e){ toast(e&&e.code==="declined"?"저장하지 않았습니다":"파일 저장에 실패했습니다"); return false; }
+}
+async function loadImg(blob){ const u=URL.createObjectURL(blob); try{ return await new Promise((ok,no)=>{ const im=new Image(); im.onload=()=>ok(im); im.onerror=()=>no(new Error("img")); im.src=u; }); } finally{ setTimeout(()=>URL.revokeObjectURL(u),3000); } }
+
+/* ----- PDF: 페이지를 캔버스에 그린 뒤 JPEG로 담아 PDF로 묶음 (글꼴 내장 불필요) ----- */
+async function buildPdf(id){
+  const q=Q[id], a=S.answers[id], PW=1240, PH=1754, M=96, CW=PW-2*M;
+  const FONT='"Malgun Gothic","Apple SD Gothic Neo","IBM Plex Sans KR","Noto Sans KR",sans-serif';
+  const pages=[]; let cv,cx,y=0;
+  const newPage=()=>{ cv=document.createElement("canvas"); cv.width=PW; cv.height=PH; cx=cv.getContext("2d"); cx.fillStyle="#fff"; cx.fillRect(0,0,PW,PH); cx.textBaseline="top"; pages.push(cv); y=M; };
+  const font=(sz,b)=>{ cx.font=(b?"bold ":"")+sz+"px "+FONT; };
+  const wrap=(txt,maxW)=>{ const lines=[]; for(const para of String(txt).split("\n")){ let cur=""; for(const ch of para){ if(cur && cx.measureText(cur+ch).width>maxW){ const sp=cur.lastIndexOf(" "); if(sp>cur.length*.6 && ch!==" "){ lines.push(cur.slice(0,sp)); cur=cur.slice(sp+1)+ch; } else { lines.push(cur); cur=ch===" "?"":ch; } } else cur+=ch; } lines.push(cur); } return lines; };
+  const text=(txt,sz,o={})=>{ const ind=o.ind||0; font(sz,o.b); const lines=wrap(txt,CW-ind), lh=Math.round(sz*1.55);
+    for(const l of lines){ if(y+lh>PH-M){ newPage(); font(sz,o.b); } cx.fillStyle=o.col||"#16233a"; cx.fillText(l,M+ind,y); y+=lh; } y+=o.gap||0; };
+  newPage();
+  const hd=qHead(q);
+  font(22,false); cx.fillStyle="#5d6878"; cx.fillText("품질관리기술사 학습노트 · 모범답안",M,y); y+=40;
+  cx.fillStyle="#e6ecf7"; cx.fillRect(M,y,CW,86); cx.fillStyle="#1f3d7a"; font(34,true); cx.fillText(hd.title,M+20,y+12); font(24,false); cx.fillStyle="#5d6878"; cx.fillText(hd.cls,M+20,y+54); y+=86+30;
+  text("[문제]",28,{b:true,col:"#c8321f",gap:6});
+  let qi=null; try{ const qb=await qImageBlob(id); if(qb) qi=await loadImg(qb); }catch(e){}
+  if(qi){ let dw=Math.min(CW,qi.naturalWidth*1.3), dh=dw*qi.naturalHeight/qi.naturalWidth; const maxH=PH-2*M; if(dh>maxH){ dh=maxH; dw=dh*qi.naturalWidth/qi.naturalHeight; } if(y+dh>PH-M) newPage(); cx.drawImage(qi,M,y,dw,dh); y+=dh+10; }
+  else text(q.t,26,{gap:10});
+  cx.strokeStyle="#d4dae1"; cx.lineWidth=2; cx.beginPath(); cx.moveTo(M,y+4); cx.lineTo(PW-M,y+4); cx.stroke(); y+=26;
+  const drawTbl=(rows,sz)=>{
+    const nc=Math.max(...rows.map(r=>r.length)), cw=CW/nc, lh=Math.round(sz*1.5), pad=10;
+    rows.forEach((r,ri)=>{ font(sz,ri===0); const cells=[...Array(nc)].map((_,i)=>wrap(r[i]||"",cw-2*pad)), h=Math.max(...cells.map(c=>c.length))*lh+2*pad;
+      if(y+h>PH-M) newPage(); font(sz,ri===0);
+      cells.forEach((c,i)=>{ const x=M+i*cw; if(ri===0&&rows.length>1){ cx.fillStyle="#e6ecf7"; cx.fillRect(x,y,cw,h); } cx.strokeStyle="#9aa4b5"; cx.lineWidth=1.5; cx.strokeRect(x,y,cw,h); cx.fillStyle="#16233a"; c.forEach((l,k)=>cx.fillText(l,x+pad,y+pad+k*lh)); });
+      y+=h; }); y+=16; };
+  for(const b of mdBlocks(a.model)){
+    if(b.t==="h"){ if(y+170>PH-M) newPage(); else y+=18; text(b.s,32,{b:true,col:"#1f3d7a",gap:6}); }
+    else if(b.t==="p") text(b.s,27,{ind:b.lv*28,gap:3});
+    else if(b.t==="li") text("• "+b.s,27,{ind:22+b.lv*28,gap:3});
+    else if(b.t==="tbl") drawTbl(b.rows,24);
+    else if(b.t==="fig"){
+      const t=String(b.spec.type||"").toLowerCase(), cap=`그림 ${b.n}. ${b.spec.title||""}`;
+      if(t==="table"){ text(cap,24,{b:true,gap:4}); drawTbl(figTable(b.spec),24); continue; }
+      const f=await figCanvas(b.spec);
+      if(!f){ text("["+cap+" — 자동으로 그리지 못했습니다]",24,{col:"#5d6878",gap:6}); continue; }
+      let dw=Math.min(CW*.9,f.W*1.4), dh=dw*f.H/f.W; if(dh>720){ dh=720; dw=dh*f.W/f.H; }
+      if(y+dh+40>PH-M) newPage(); cx.drawImage(f.c,M+(CW-dw)/2,y,dw,dh); y+=dh+8; font(24,true); cx.fillStyle="#5d6878"; cx.textAlign="center"; cx.fillText(cap,PW/2,y); cx.textAlign="left"; y+=44;
+    }
+  }
+  pages.forEach((p,i)=>{ const x=p.getContext("2d"); x.font="20px "+FONT; x.fillStyle="#9aa4b5"; x.textAlign="center"; x.textBaseline="top"; x.fillText(`${i+1} / ${pages.length}`,PW/2,PH-60); });
+  const jpgs=pages.map(p=>{ const b=atob(p.toDataURL("image/jpeg",.88).split(",")[1]), u=new Uint8Array(b.length); for(let i=0;i<b.length;i++) u[i]=b.charCodeAt(i); return u; });
+  return pdfFromJpegs(jpgs,PW,PH);
+}
+function pdfFromJpegs(jpgs,wpx,hpx){
+  const enc=new TextEncoder(), parts=[], offs=[]; let off=0;
+  const push=b=>{ if(typeof b==="string") b=enc.encode(b); parts.push(b); off+=b.length; };
+  const begin=k=>{ offs[k]=off; push(k+" 0 obj\n"); }, n=jpgs.length;
+  push("%PDF-1.4\n");
+  begin(1); push("<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+  begin(2); push("<< /Type /Pages /Count "+n+" /Kids ["+jpgs.map((_,i)=>(5+3*i)+" 0 R").join(" ")+"] >>\nendobj\n");
+  jpgs.forEach((j,i)=>{ const im=3+3*i, ct=4+3*i, pg=5+3*i, c="q 595.28 0 0 841.89 0 0 cm /Im0 Do Q";
+    begin(im); push("<< /Type /XObject /Subtype /Image /Width "+wpx+" /Height "+hpx+" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length "+j.length+" >>\nstream\n"); push(j); push("\nendstream\nendobj\n");
+    begin(ct); push("<< /Length "+c.length+" >>\nstream\n"+c+"\nendstream\nendobj\n");
+    begin(pg); push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Im0 "+im+" 0 R >> >> /Contents "+ct+" 0 R >>\nendobj\n"); });
+  const xr=off, tot=2+3*n; push("xref\n0 "+(tot+1)+"\n0000000000 65535 f \n");
+  for(let k=1;k<=tot;k++) push(String(offs[k]).padStart(10,"0")+" 00000 n \n");
+  push("trailer\n<< /Size "+(tot+1)+" /Root 1 0 R >>\nstartxref\n"+xr+"\n%%EOF");
+  return new Blob(parts,{type:"application/pdf"});
+}
+
+/* ----- 엑셀(.xlsx): 압축 없는 zip + 최소 시트 XML (외부 라이브러리 없음) ----- */
+const CRCT=(()=>{ const t=[]; for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c=c&1?0xEDB88320^(c>>>1):c>>>1; t[n]=c>>>0; } return t; })();
+function crc32(u){ let c=0xFFFFFFFF; for(let i=0;i<u.length;i++) c=CRCT[(c^u[i])&255]^(c>>>8); return (c^0xFFFFFFFF)>>>0; }
+function zipStore(files){
+  const enc=new TextEncoder(), loc=[], cen=[]; let off=0;
+  for(const f of files){ const nm=enc.encode(f.name), d=enc.encode(f.data), crc=crc32(d);
+    const lh=new DataView(new ArrayBuffer(30)); lh.setUint32(0,0x04034b50,true); lh.setUint16(4,20,true); lh.setUint16(6,0x0800,true); lh.setUint16(8,0,true); lh.setUint16(10,0,true); lh.setUint16(12,33,true); lh.setUint32(14,crc,true); lh.setUint32(18,d.length,true); lh.setUint32(22,d.length,true); lh.setUint16(26,nm.length,true); lh.setUint16(28,0,true);
+    const ch=new DataView(new ArrayBuffer(46)); ch.setUint32(0,0x02014b50,true); ch.setUint16(4,20,true); ch.setUint16(6,20,true); ch.setUint16(8,0x0800,true); ch.setUint16(10,0,true); ch.setUint16(12,0,true); ch.setUint16(14,33,true); ch.setUint32(16,crc,true); ch.setUint32(20,d.length,true); ch.setUint32(24,d.length,true); ch.setUint16(28,nm.length,true); ch.setUint32(42,off,true);
+    loc.push(new Uint8Array(lh.buffer),nm,d); cen.push(new Uint8Array(ch.buffer),nm); off+=30+nm.length+d.length; }
+  const cs=cen.reduce((s,b)=>s+b.length,0), ed=new DataView(new ArrayBuffer(22)); ed.setUint32(0,0x06054b50,true); ed.setUint16(8,files.length,true); ed.setUint16(10,files.length,true); ed.setUint32(12,cs,true); ed.setUint32(16,off,true);
+  return new Blob([...loc,...cen,new Uint8Array(ed.buffer)],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+}
+const xe=s=>String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+const colL=i=>String.fromCharCode(65+i);
+function buildXlsx(id){
+  const q=Q[id], a=S.answers[id], hd=qHead(q), NC=12, UNIT=10, rows=[], merges=[];
+  const lines=(s,w)=>String(s).split("\n").reduce((n,p)=>n+Math.max(1,Math.ceil([...p].reduce((t,c)=>t+(c.charCodeAt(0)>0x2e80?2:1),0)/w)),0);
+  const full=(s,st,gap)=>{ rows.push({h:Math.max(1,lines(s,NC*UNIT-4))*17+(gap||2),cells:[{c:0,span:NC,v:s,s:st}]}); };
+  const blank=()=>rows.push({h:10,cells:[]});
+  full("품질관리기술사 모범답안",1,8); full(hd.title,5); full(hd.cls,0); blank();
+  full("[문제]",2); full(q.t,0,6); blank();
+  const tbl=rs=>{ const nc=Math.max(1,Math.max(...rs.map(r=>r.length))), base=Math.floor(NC/nc);
+    rs.forEach((r,ri)=>{ const cells=[]; let hh=1; for(let i=0;i<nc;i++){ const span=i===nc-1?NC-base*(nc-1):base; cells.push({c:i*base,span,v:r[i]||"",s:ri===0&&rs.length>1?4:3}); hh=Math.max(hh,lines(r[i]||"",span*UNIT-4)); } rows.push({h:hh*17+6,cells}); }); };
+  for(const b of mdBlocks(a.model)){
+    if(b.t==="h"){ blank(); full(b.s,2); }
+    else if(b.t==="p") full(" ".repeat(b.lv*3)+b.s,0);
+    else if(b.t==="li") full(" ".repeat(2+b.lv*3)+"• "+b.s,0);
+    else if(b.t==="tbl") tbl(b.rows);
+    else if(b.t==="fig"){ const t=String(b.spec.type||"").toLowerCase(); full(`[그림 ${b.n}] ${b.spec.title||""}${b.spec.caption?" — "+b.spec.caption:""}`,5); if(t==="table") tbl(figTable(b.spec)); else full("(도표·그림은 PDF 파일에서 확인하세요)",0); }
+  }
+  blank(); full("학습노트에서 AI가 작성한 모범답안입니다. 표준 번호와 수치는 확인 후 사용하세요 · "+todayStr(),0);
+  const sheet=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews><cols><col min="1" max="${NC}" width="${UNIT}" customWidth="1"/></cols><sheetData>`+
+    rows.map((r,i)=>{ const rn=i+1; let cs=""; for(const c of r.cells){ for(let k=0;k<c.span;k++){ const ref=colL(c.c+k)+rn; cs+= k===0?`<c r="${ref}" s="${c.s}" t="inlineStr"><is><t xml:space="preserve">${xe(c.v)}</t></is></c>`:`<c r="${ref}" s="${c.s}"/>`; } if(c.span>1) merges.push(`${colL(c.c)}${rn}:${colL(c.c+c.span-1)}${rn}`); } return `<row r="${rn}" ht="${r.h}" customHeight="1">${cs}</row>`; }).join("")+
+    `</sheetData><mergeCells count="${merges.length}">${merges.map(m=>`<mergeCell ref="${m}"/>`).join("")}</mergeCells><pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="portrait" fitToHeight="0"/></worksheet>`;
+  const al='<alignment vertical="top" wrapText="1"/>', bd='<border><left style="thin"><color rgb="FF9AA4B5"/></left><right style="thin"><color rgb="FF9AA4B5"/></right><top style="thin"><color rgb="FF9AA4B5"/></top><bottom style="thin"><color rgb="FF9AA4B5"/></bottom><diagonal/></border>';
+  const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="4"><font><sz val="11"/><name val="Malgun Gothic"/></font><font><b/><sz val="11"/><name val="Malgun Gothic"/></font><font><b/><sz val="16"/><color rgb="FF1F3D7A"/><name val="Malgun Gothic"/></font><font><b/><sz val="12"/><color rgb="FF1F3D7A"/><name val="Malgun Gothic"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE6ECF7"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>${bd}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1">${al}</xf><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1">${al}</xf><xf numFmtId="0" fontId="3" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1">${al}</xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1">${al}</xf><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">${al}</xf><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1">${al}</xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  const H='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  return zipStore([
+    {name:"[Content_Types].xml",data:H+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'},
+    {name:"_rels/.rels",data:H+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'},
+    {name:"xl/workbook.xml",data:H+'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="모범답안" sheetId="1" r:id="rId1"/></sheets></workbook>'},
+    {name:"xl/_rels/workbook.xml.rels",data:H+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'},
+    {name:"xl/styles.xml",data:styles},
+    {name:"xl/worksheets/sheet1.xml",data:sheet}
+  ]);
+}
+async function exportModel(id,kind,btn){
+  const a=S.answers[id]; if(!a||!a.model) return;
+  const old=btn.textContent; btn.disabled=true; btn.textContent="만드는 중…";
+  try{
+    const blob= kind==="pdf"? await buildPdf(id) : buildXlsx(id);
+    await exSave(exName(id,kind==="pdf"?"pdf":"xlsx"),blob);
+  }catch(e){ toast("파일을 만들지 못했습니다 ("+((e&&e.message)||"오류")+")"); }
+  btn.disabled=false; btn.textContent=old;
 }
 /* ---------------- 해설서 그림: 도표 템플릿 + 자유 SVG ---------------- */
 const FIG={};
