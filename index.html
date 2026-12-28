@@ -702,6 +702,7 @@ function toast(m){ const t=document.createElement("div"); t.className="toast"; t
 let D = null;            // dataset
 let Q = {}, R = {};      // by id
 const S = { answers:{}, settings:{}, days:{} };  // user state
+const JOB = {};   // 진행 중인 AI 작업(화면을 옮겨 다녀도 이어서 표시)
 const ui = { view:"home", note:null, f:{ch:"",area:"",row:"",years:[],rounds:[],ses:[],type:"",status:"",kw:"",sort:"hot",st:"",day:""}, sub:"answer" };
 
 /* ---------------- storage: 계정 db(개인 전용) + 브라우저 캐시 ---------------- */
@@ -1054,7 +1055,7 @@ function viewNote(){
     </div>
     <div id="revOut"></div>`;
   else if(ui.sub==="review") body=reviewHtml(a);
-  else if(ui.sub==="expl") body=`<div class="row" style="margin-bottom:10px"><button class="btn pen" id="explBtn">${a.expl?"해설서 다시 만들기":"해설서 만들기"}</button><span class="small muted">출제 의도, 모범 답안 목차, 핵심 키워드를 정리하고 답안에 넣을 도표·그림을 직접 그려 줍니다.</span></div><div id="explOut" class="md">${a.expl?mdHtml(a.expl):`<div class="muted small">아직 해설서가 없습니다.</div>`}</div>`;
+  else if(ui.sub==="expl") body=`<div class="row" style="margin-bottom:10px"><button class="btn pen" id="explBtn" ${JOB["expl:"+id]?"disabled":""}>${a.expl?"해설서 다시 만들기":"해설서 만들기"}</button><span class="small muted">출제 의도, 모범 답안 목차, 핵심 키워드를 정리하고 답안에 넣을 도표·그림을 직접 그려 줍니다.</span></div><div id="explOut" class="md">${JOB["expl:"+id]?(JOB["expl:"+id].html||`<div class="loading"><span class="dot"></span>해설서를 만드는 중입니다…</div>`):a.expl?mdHtml(a.expl):`<div class="muted small">아직 해설서가 없습니다.</div>`}</div>`;
   else body=`<div class="today-list">${sibs.map(x=>todayItem(x)).join("")||`<div class="muted small">같은 소문항의 다른 기출이 없습니다.</div>`}</div>`;
   const idx=filtered().map(x=>x.id), pos=idx.indexOf(id);
   return `<div class="stack">
@@ -1079,6 +1080,7 @@ function bindNote(){
   const id=ui.note; if(!id||!Q[id]) return; const q=Q[id];
   document.querySelectorAll("[data-hwmode]").forEach(b=>b.onclick=()=>{ hwFlush(); localStorage.setItem("qe-hw-mode",b.dataset.hwmode); render(); });
   if($("#hwPages")) hwMount(id,q);
+  if(JOB["rev:"+id] && $("#revOut") && $("#revBtn")){ $("#revBtn").disabled=true; $("#revOut").innerHTML=`<div class="panel loading" style="margin-top:12px"><span class="dot"></span><span id="revMsg">첨삭 중입니다…</span></div>`; }
   const ta=$("#ans");
   if(ta){
     const upd=()=>{ $("#cnt").textContent=ta.value.replace(/\s/g,"").length+"자"; };
@@ -1346,6 +1348,10 @@ function qContext(q){ const r=R[q.k]; return `[문항] 품질관리기술사 제
 ${q.t}`; }
 function sampleErr(e){ const c=e&&e.code; return c==="not_granted"?"AI 사용이 허용되지 않았습니다. 페이지 권한에서 Claude 사용을 허용해 주세요.": c==="rate_limited"?"요청이 많습니다. 잠시 뒤 다시 시도하세요.": c==="prompt_too_large"?"답안이 너무 깁니다. 일부를 줄여 주세요.": c==="images_unavailable"||c==="image_rejected"?"사진을 읽을 수 없습니다. 더 선명한 사진(JPG/PNG)으로 다시 올려 주세요.": "AI 응답을 받지 못했습니다 ("+esc((e&&e.message)||"알 수 없는 오류")+"). 다시 시도해 주세요."; }
 async function doReview(id){
+  const key="rev:"+id; if(JOB[key]) return; JOB[key]={};
+  try{ await doReview0(id); } finally{ delete JOB[key]; }
+}
+async function doReview0(id){
   const q=Q[id], ta=$("#ans"), hwm=!ta&&!!$("#hwPages"), text=ta?ta.value:"", b0=sdCount(id);
   const hwImgs=hwm? await hwImages(id) : [];
   const img=hwm? null : ui.img;
@@ -1392,8 +1398,9 @@ ${hwm? "(펜슬 손글씨 답안 이미지를 첨부했습니다. 이미지 속 
     a.reviews=(a.reviews||[]).concat([rv]).slice(-5); if(img) a.img=true; if(!a.first) a.first=Date.now();
     if(img) await phStore(id,img);
     markStudy(id); saveAnswer(id); bumpDay("r"); ui.img=null;
-    ui.sub="review"; render(); toast("첨삭이 끝났습니다"); afterStudy(id,b0);
-  }catch(e){ clearInterval(rtick); out.innerHTML=`<div class="redbox" style="margin-top:12px">${sampleErr(e)}</div>`; btn.disabled=false; }
+    if(ui.view==="note"&&ui.note===id&&ui.sub==="answer"){ ui.sub="review"; render(); toast("첨삭이 끝났습니다"); } else toast("AI 첨삭이 끝났습니다. 첨삭 탭에서 확인하세요 · 제"+q.r+"회 "+q.s+"교시 "+q.n+"번");
+    afterStudy(id,b0);
+  }catch(e){ clearInterval(rtick); out.innerHTML=`<div class="redbox" style="margin-top:12px">${sampleErr(e)}</div>`; btn.disabled=false; if(!out.isConnected) toast("AI 첨삭에 실패했습니다. 답안 탭에서 다시 시도하세요"); }
 }
 function normReview(r){
   r=r||{}; const arr=x=>Array.isArray(x)?x:[];
@@ -1430,10 +1437,13 @@ function bindReview(){
   const u=$("#useOutline"); if(u) u.onclick=()=>{ const a=S.answers[ui.note]; const rs=a.reviews; const v=rs[ui.revIdx!=null&&rs[ui.revIdx]?ui.revIdx:rs.length-1]; a.draft=((a.text||"")+"\n\n[첨삭 반영 목차]\n"+v.outline.join("\n")).trim(); lsSave(); ui.sub="answer"; render(); const ta=$("#ans"); if(ta){ ta.value=a.draft; ta.focus(); } toast("목차를 붙였습니다. 다듬은 뒤 저장하세요"); };
 }
 async function doExpl(id){
-  const q=Q[id], out=$("#explOut"), btn=$("#explBtn"), b0=sdCount(id); btn.disabled=true;
-  out.innerHTML=`<div class="loading"><span class="dot"></span>해설서를 만드는 중입니다…</div>`;
+  const q=Q[id], key="expl:"+id, b0=sdCount(id); if(JOB[key]) return; JOB[key]={html:""};
+  const here=()=>ui.view==="note"&&ui.note===id&&ui.sub==="expl";
+  const put=h=>{ if(JOB[key]) JOB[key].html=h; if(here()){ const o=$("#explOut"); if(o) o.innerHTML=h; } };
+  const setBtn=(dis,txt)=>{ if(!here()) return; const b=$("#explBtn"); if(b){ b.disabled=dis; if(txt) b.textContent=txt; } };
+  setBtn(true); put(`<div class="loading"><span class="dot"></span>해설서를 만드는 중입니다…</div>`);
   const sample=await getSample();
-  if(!sample){ out.innerHTML=`<div class="redbox">해설서는 claude.ai에서 이 페이지를 열었을 때 만들 수 있습니다.</div>`; btn.disabled=false; return; }
+  if(!sample){ delete JOB[key]; if(here()){ $("#explOut").innerHTML=`<div class="redbox">해설서는 claude.ai에서 이 페이지를 열었을 때 만들 수 있습니다.</div>`; setBtn(false); } return; }
   const sibs=R[q.k].qids.filter(x=>x!==id).slice(0,4).map(x=>`- 제${Q[x].r}회 ${Q[x].s}교시 ${Q[x].n}번: ${Q[x].t.split("\n")[0].slice(0,80)}`).join("\n");
   let att; try{ att=await withQImage(sample,id,null); }catch(e){ att={images:null,note:""}; }
   const prompt=`당신은 품질관리기술사 수험서 저자입니다. 아래 기출문제의 해설서를 한국어로 쓰세요. KS·ISO 표준 번호와 공식은 정확히 쓰고, 확실하지 않은 수치는 쓰지 마세요. 수식은 되도록 일반 문자로 쓰고(예: R², eᵢ, Σ(xᵢ−x̄)², σ/√n), 분수·적분처럼 복잡한 식만 $…$ 안에 LaTeX로 쓰세요.${att.note}
@@ -1470,10 +1480,12 @@ type별 키 — 맞는 type이 있으면 반드시 그 type을 쓰세요:
 #### ${q.ty==="calc"?"풀이 과정과 정답":"실무 적용 사례와 기술사 견해"}
 #### 연관 기출과 함께 외울 내용`;
   try{
-    const res=await sample(prompt,{modelTier:"complex",...(att.images?{images:att.images}:{}),onText:({text})=>{ out.innerHTML=mdHtml(text); }});
+    const res=await sample(prompt,{modelTier:"complex",...(att.images?{images:att.images}:{}),onText:({text})=>{ put(mdHtml(text)); }});
     const a=S.answers[id]||(S.answers[id]={}); a.expl=res.text; a.explT=Date.now();
-    markStudy(id); saveAnswer(id); bumpDay("x"); out.innerHTML=mdHtml(res.text); btn.disabled=false; btn.textContent="해설서 다시 만들기"; afterStudy(id,b0);
-  }catch(e){ out.innerHTML=`<div class="redbox">${sampleErr(e)}</div>`; btn.disabled=false; }
+    delete JOB[key]; markStudy(id); saveAnswer(id); bumpDay("x");
+    if(here()){ render(); } else toast("해설서가 완성되었습니다 · 제"+q.r+"회 "+q.s+"교시 "+q.n+"번");
+    afterStudy(id,b0);
+  }catch(e){ delete JOB[key]; if(here()){ const o=$("#explOut"); if(o) o.innerHTML=`<div class="redbox">${sampleErr(e)}</div>`; setBtn(false); } else toast("해설서 만들기에 실패했습니다. 해당 문항 해설서 탭에서 다시 시도하세요"); }
 }
 /* ---------------- 해설서 그림: 도표 템플릿 + 자유 SVG ---------------- */
 const FIG={};
