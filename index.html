@@ -1535,7 +1535,8 @@ function texPlain(t){
     .replace(/_\{?([0-9ijknx]+)\}?/g,(m,s)=>[...s].map(c=>SUBC[c]||c).join("")).replace(/\^\{?([0-9n+\-]+)\}?/g,(m,s)=>[...s].map(c=>SUPC[c]||c).join("")).replace(/[{}]/g,"");
 }
 const inlTxt=s=>String(s).replace(/\*\*(.+?)\*\*/g,"$1").replace(/`(.+?)`/g,"$1");
-function mdBlocks(src){
+function mdBlocks(src,keepB){
+  const inl=keepB?(t=>String(t).replace(/`(.+?)`/g,"$1")):inlTxt;
   const blocks=[];
   src=String(src||"").replace(/```([A-Za-z]*)[ \t]*\r?\n([\s\S]*?)```/g,(m,l,b)=>{ blocks.push(b); return `\n@@BLK${blocks.length-1}@@\n`; });
   src=src.replace(/\$\$([\s\S]+?)\$\$/g,(m,t)=>texPlain(t)).replace(/\\\[([\s\S]+?)\\\]/g,(m,t)=>texPlain(t)).replace(/\\\((.+?)\\\)/g,(m,t)=>texPlain(t)).replace(/\$(?![\s$])([^$\n]+?)(?<![\s\\])\$(?!\d)/g,(m,t)=>texPlain(t));
@@ -1548,8 +1549,8 @@ function mdBlocks(src){
     if(/^\|.*\|$/.test(t)){ if(/^\|[\s:|-]+\|$/.test(t)) continue; (tbl||(tbl=[])).push(t.slice(1,-1).split("|").map(c=>inlTxt(c.trim()))); continue; }
     flush();
     const h=ln.match(/^#{1,6}\s+(.*)/); if(h){ out.push({t:"h",s:inlTxt(h[1])}); continue; }
-    const li=ln.match(/^(\s*)[-*•]\s+(.*)/); if(li){ out.push({t:"li",s:inlTxt(li[2]),lv:Math.min(2,Math.floor(li[1].length/2))}); continue; }
-    if(t) out.push({t:"p",s:inlTxt(t),lv:Math.min(3,Math.floor((ln.length-ln.trimStart().length)/2))});
+    const li=ln.match(/^(\s*)[-*•]\s+(.*)/); if(li){ out.push({t:"li",s:inl(li[2]),lv:Math.min(2,Math.floor(li[1].length/2))}); continue; }
+    if(t) out.push({t:"p",s:inl(t),lv:Math.min(3,Math.floor((ln.length-ln.trimStart().length)/2))});
   }
   flush(); return out;
 }
@@ -1584,45 +1585,104 @@ async function loadImg(blob){ const u=URL.createObjectURL(blob); try{ return awa
 
 /* ----- PDF: 페이지를 캔버스에 그린 뒤 JPEG로 담아 PDF로 묶음 (글꼴 내장 불필요) ----- */
 async function buildPdf(id){
-  const q=Q[id], a=S.answers[id], PW=1240, PH=1754, M=96, CW=PW-2*M;
+  const q=Q[id], a=S.answers[id], PW=1240, PH=1754, M=92, MT=120, MB=120, CW=PW-2*M;
   const FONT='"Malgun Gothic","Apple SD Gothic Neo","IBM Plex Sans KR","Noto Sans KR",sans-serif';
-  const pages=[]; let cv,cx,y=0;
-  const newPage=()=>{ cv=document.createElement("canvas"); cv.width=PW; cv.height=PH; cx=cv.getContext("2d"); cx.fillStyle="#fff"; cx.fillRect(0,0,PW,PH); cx.textBaseline="top"; pages.push(cv); y=M; };
-  const font=(sz,b)=>{ cx.font=(b?"bold ":"")+sz+"px "+FONT; };
-  const wrap=(txt,maxW)=>{ const lines=[]; for(const para of String(txt).split("\n")){ let cur=""; for(const ch of para){ if(cur && cx.measureText(cur+ch).width>maxW){ const sp=cur.lastIndexOf(" "); if(sp>cur.length*.6 && ch!==" "){ lines.push(cur.slice(0,sp)); cur=cur.slice(sp+1)+ch; } else { lines.push(cur); cur=ch===" "?"":ch; } } else cur+=ch; } lines.push(cur); } return lines; };
-  const text=(txt,sz,o={})=>{ const ind=o.ind||0; font(sz,o.b); const lines=wrap(txt,CW-ind), lh=Math.round(sz*1.55);
-    for(const l of lines){ if(y+lh>PH-M){ newPage(); font(sz,o.b); } cx.fillStyle=o.col||"#16233a"; cx.fillText(l,M+ind,y); y+=lh; } y+=o.gap||0; };
+  const C={navy:"#1f3d7a",navyW:"#e6ecf7",red:"#c8321f",ink:"#16233a",mut:"#5d6878",line:"#d4dae1",hl:"#fff1b8",warnW:"#fbf0dc",warn:"#a86a0d",okW:"#e2f2e8",ok:"#1d7a4a"};
+  const pages=[]; let cv,cx,y=0, band=null;   // band: 줄마다 깔리는 배경 {bg,bar}
+  const newPage=()=>{ cv=document.createElement("canvas"); cv.width=PW; cv.height=PH; cx=cv.getContext("2d"); cx.fillStyle="#fff"; cx.fillRect(0,0,PW,PH); cx.textBaseline="top"; pages.push(cv); y=pages.length>1?MT:M; };
+  const fnt=(sz,b)=>cx.font=(b?"bold ":"")+sz+"px "+FONT;
+  const wc=new Map(), cwid=(ch,b,sz)=>{ const k=sz+(b?"b":"n")+ch; let w=wc.get(k); if(w===undefined){ fnt(sz,b); w=cx.measureText(ch).width; wc.set(k,w); } return w; };
+  const runs=(s,allB)=>{ const out=[]; let b=false; for(const part of String(s).split("**")){ for(const ch of part) out.push({ch,b:allB||b}); b=!b; } return out; };
+  const wrapR=(rs,maxW,sz)=>{ const lines=[]; let cur=[], w=0;
+    for(const r of rs){ if(r.ch==="\n"){ lines.push(cur); cur=[]; w=0; continue; }
+      const cw=cwid(r.ch,r.b,sz);
+      if(cur.length && w+cw>maxW){ let sp=-1; for(let i=cur.length-1;i>=0;i--) if(cur[i].ch===" "){ sp=i; break; }
+        if(sp>cur.length*.55 && r.ch!==" "){ const rest=cur.slice(sp+1); lines.push(cur.slice(0,sp)); cur=rest; w=rest.reduce((t,x)=>t+cwid(x.ch,x.b,sz),0); }
+        else { lines.push(cur); cur=[]; w=0; if(r.ch===" ") continue; } }
+      cur.push(r); w+=cw; }
+    lines.push(cur); return lines; };
+  const room=(h)=>{ if(y+h>PH-MB){ newPage(); return true; } return false; };
+  const drawBand=(h)=>{ if(!band) return; cx.fillStyle=band.bg; cx.fillRect(M-14,y,CW+28,h); cx.fillStyle=band.bar; cx.fillRect(M-14,y,7,h); };
+  // 글머리·번호를 내어쓰기하며 줄바꿈해 그림. o: {sz,b,col,ind,label,bullet,gap}
+  const text=(txt,o={})=>{ const sz=o.sz||27, ind=o.ind||0, lh=Math.round(sz*1.62); let lab=o.label||(o.bullet?"•":""), lw=0;
+    if(lab){ lw=cwid(" ",false,sz)+[...lab].reduce((t,c)=>t+cwid(c,false,sz),0)+8; }
+    const lines=wrapR(runs(txt,o.b),CW-ind-lw,sz);
+    lines.forEach((ln,i)=>{ room(lh); drawBand(lh);
+      let x=M+ind+lw; if(i===0&&lab){ fnt(sz,o.b||o.labB); cx.fillStyle=o.labCol||o.col||C.ink; cx.fillText(lab,M+ind,y); }
+      for(let k=0;k<ln.length;){ let j=k; while(j<ln.length&&ln[j].b===ln[k].b) j++; const seg=ln.slice(k,j).map(r=>r.ch).join(""); fnt(sz,ln[k].b); const w=cx.measureText(seg).width;
+        if(ln[k].b&&!o.b&&seg.trim()){ cx.fillStyle=C.hl; cx.fillRect(x-1,y+sz*.12,w+2,sz*1.28); }
+        cx.fillStyle=ln[k].b&&!o.b?C.navy:(o.col||C.ink); cx.fillText(seg,x,y); x+=w; k=j; }
+      y+=lh; });
+    if(band&&o.gap){ drawBand(o.gap); }
+    y+=o.gap||0; };
+  const bandPad=(h)=>{ if(band){ room(h); drawBand(h); } y+=h; };
   newPage();
+  /* 표지 머리: 파란 띠 + 제목 */
   const hd=qHead(q);
-  font(22,false); cx.fillStyle="#5d6878"; cx.fillText("품질관리기술사 학습노트 · 모범답안",M,y); y+=40;
-  cx.fillStyle="#e6ecf7"; cx.fillRect(M,y,CW,86); cx.fillStyle="#1f3d7a"; font(34,true); cx.fillText(hd.title,M+20,y+12); font(24,false); cx.fillStyle="#5d6878"; cx.fillText(hd.cls,M+20,y+54); y+=86+30;
-  text("[문제]",28,{b:true,col:"#c8321f",gap:6});
+  cx.fillStyle=C.navy; cx.fillRect(0,0,PW,190);
+  cx.fillStyle="#b9c8e8"; fnt(23,false); cx.fillText("품질관리기술사 학습노트 · 모범답안",M,34);
+  cx.fillStyle="#fff"; fnt(46,true); cx.fillText(`제${q.r}회 ${q.s}교시 ${q.n}번`,M,76);
+  fnt(26,false); cx.textAlign="right"; cx.fillText(`${q.y}년 · 배점 ${q.p}점`,PW-M,98); cx.textAlign="left";
+  y=190+30; fnt(25,false); cx.fillStyle=C.mut; const clsL=wrapR(runs(hd.cls),CW,25); clsL.forEach(l=>{ cx.fillText(l.map(r=>r.ch).join(""),M,y); y+=38; }); y+=14;
+  /* 문제 상자 */
   let qi=null; try{ const qb=await qImageBlob(id); if(qb) qi=await loadImg(qb); }catch(e){}
-  if(qi){ let dw=Math.min(CW,qi.naturalWidth*1.3), dh=dw*qi.naturalHeight/qi.naturalWidth; const maxH=PH-2*M; if(dh>maxH){ dh=maxH; dw=dh*qi.naturalWidth/qi.naturalHeight; } if(y+dh>PH-M) newPage(); cx.drawImage(qi,M,y,dw,dh); y+=dh+10; }
-  else text(q.t,26,{gap:10});
-  cx.strokeStyle="#d4dae1"; cx.lineWidth=2; cx.beginPath(); cx.moveTo(M,y+4); cx.lineTo(PW-M,y+4); cx.stroke(); y+=26;
+  const PAD=26, innerW=CW-2*PAD; let contentH, qLines=null, dw=0, dh=0;
+  if(qi){ dw=Math.min(innerW,qi.naturalWidth*1.3); dh=dw*qi.naturalHeight/qi.naturalWidth; const maxH=PH-y-MB-120; if(dh>maxH){ dh=maxH; dw=dh*qi.naturalWidth/qi.naturalHeight; } contentH=dh; }
+  else { qLines=wrapR(runs(q.t),innerW,27); contentH=qLines.length*44; }
+  const boxH=contentH+2*PAD+46;
+  if(y+boxH>PH-MB) newPage();
+  cx.fillStyle="#fbfcfe"; cx.fillRect(M,y,CW,boxH); cx.strokeStyle=C.line; cx.lineWidth=2; cx.strokeRect(M,y,CW,boxH); cx.fillStyle=C.red; cx.fillRect(M,y,9,boxH);
+  cx.fillStyle=C.red; fnt(26,true); cx.fillText("문제",M+PAD+10,y+PAD-2);
+  if(qi) cx.drawImage(qi,M+PAD+10,y+PAD+40,dw,dh); else { fnt(27,false); cx.fillStyle=C.ink; qLines.forEach((l,i)=>cx.fillText(l.map(r=>r.ch).join(""),M+PAD+10,y+PAD+40+i*44)); }
+  y+=boxH+40;
+  /* 표 */
   const drawTbl=(rows,sz)=>{
-    const nc=Math.max(...rows.map(r=>r.length)), cw=CW/nc, lh=Math.round(sz*1.5), pad=10;
-    rows.forEach((r,ri)=>{ font(sz,ri===0); const cells=[...Array(nc)].map((_,i)=>wrap(r[i]||"",cw-2*pad)), h=Math.max(...cells.map(c=>c.length))*lh+2*pad;
-      if(y+h>PH-M) newPage(); font(sz,ri===0);
-      cells.forEach((c,i)=>{ const x=M+i*cw; if(ri===0&&rows.length>1){ cx.fillStyle="#e6ecf7"; cx.fillRect(x,y,cw,h); } cx.strokeStyle="#9aa4b5"; cx.lineWidth=1.5; cx.strokeRect(x,y,cw,h); cx.fillStyle="#16233a"; c.forEach((l,k)=>cx.fillText(l,x+pad,y+pad+k*lh)); });
-      y+=h; }); y+=16; };
-  for(const b of mdBlocks(a.model)){
-    if(b.t==="h"){ if(y+170>PH-M) newPage(); else y+=18; text(b.s,32,{b:true,col:"#1f3d7a",gap:6}); }
-    else if(b.t==="p") text(b.s,27,{ind:b.lv*28,gap:3});
-    else if(b.t==="li") text("• "+b.s,27,{ind:22+b.lv*28,gap:3});
-    else if(b.t==="tbl") drawTbl(b.rows,24);
+    const nc=Math.max(...rows.map(r=>r.length)), cwd=CW/nc, lh=Math.round(sz*1.5), pad=12;
+    rows.forEach((r,ri)=>{ const hdr=ri===0&&rows.length>1; const cells=[...Array(nc)].map((_,i)=>wrapR(runs(r[i]||"",hdr),cwd-2*pad,sz)), h=Math.max(...cells.map(c=>c.length))*lh+2*pad;
+      room(h);
+      cells.forEach((c,i)=>{ const x=M+i*cwd; cx.fillStyle=hdr?C.navyW:(ri%2===0&&rows.length>1?"#f7f9fc":"#fff"); cx.fillRect(x,y,cwd,h); cx.strokeStyle="#9fb0cc"; cx.lineWidth=1.5; cx.strokeRect(x,y,cwd,h);
+        fnt(sz,hdr); cx.fillStyle=hdr?C.navy:C.ink; c.forEach((l,k)=>cx.fillText(l.map(r=>r.ch).join(""),x+pad,y+pad+k*lh)); });
+      y+=h; }); y+=22; };
+  /* 본문 */
+  let secKind="";
+  for(const b of mdBlocks(a.model,true)){
+    if(b.t==="h"){
+      band=null; secKind=/고득점/.test(b.s)?"pt":/시간|작성 순서/.test(b.s)?"tm":"";
+      if(y+210>PH-MB) newPage(); else y+=26;
+      cx.fillStyle=C.navy; cx.fillRect(M,y+4,10,40); fnt(36,true); cx.fillStyle=C.navy; cx.fillText(b.s,M+26,y+2);
+      y+=56; cx.strokeStyle=C.line; cx.lineWidth=2; cx.beginPath(); cx.moveTo(M,y); cx.lineTo(PW-M,y); cx.stroke(); y+=18;
+      if(secKind==="pt") band={bg:C.warnW,bar:C.warn}; else if(secKind==="tm") band={bg:C.okW,bar:C.ok};
+      if(band) bandPad(10);
+    }
+    else if(b.t==="p"){
+      const lvl1=/^\d+\.\s/.test(b.s)&&b.lv===0, m=b.s.match(/^((?:\d+|[가-힣A-Za-z])[.)]|\(\d+\))\s+(.*)$/s);
+      if(lvl1){ y+=band?0:10; text(b.s,{sz:31,b:true,col:C.navy,gap:4}); }
+      else if(m&&m[1].length<=4) text(m[2],{ind:b.lv*30,label:m[1],labB:true,labCol:C.navy,gap:4});
+      else text(b.s,{ind:b.lv*30,gap:4});
+    }
+    else if(b.t==="li") text(b.s,{ind:30+b.lv*32,bullet:true,labCol:b.lv?C.mut:C.red,gap:4});
+    else if(b.t==="tbl"){ if(band){ bandPad(6); band=null; } drawTbl(b.rows,25); }
     else if(b.t==="fig"){
-      const t=String(b.spec.type||"").toLowerCase(), cap=`그림 ${b.n}. ${b.spec.title||""}`;
-      if(t==="table"){ text(cap,24,{b:true,gap:4}); drawTbl(figTable(b.spec),24); continue; }
+      const t=String(b.spec.type||"").toLowerCase(), cap=`그림 ${b.n}. ${b.spec.title||""}`; band=null;
+      if(t==="table"){ text(cap,{sz:25,b:true,col:C.navy,gap:6}); drawTbl(figTable(b.spec),25); continue; }
       const f=await figCanvas(b.spec);
-      if(!f){ text("["+cap+" — 자동으로 그리지 못했습니다]",24,{col:"#5d6878",gap:6}); continue; }
-      let dw=Math.min(CW*.9,f.W*1.4), dh=dw*f.H/f.W; if(dh>720){ dh=720; dw=dh*f.W/f.H; }
-      if(y+dh+40>PH-M) newPage(); cx.drawImage(f.c,M+(CW-dw)/2,y,dw,dh); y+=dh+8; font(24,true); cx.fillStyle="#5d6878"; cx.textAlign="center"; cx.fillText(cap,PW/2,y); cx.textAlign="left"; y+=44;
+      if(!f){ text("["+cap+" — 자동으로 그리지 못했습니다]",{sz:24,col:C.mut,gap:8}); continue; }
+      let fw=Math.min(CW*.86,f.W*1.4), fh=fw*f.H/f.W; if(fh>700){ fh=700; fw=fh*f.W/f.H; }
+      if(y+fh+84>PH-MB){ const av=PH-MB-y-84; if(av>=320){ fh=av; fw=fh*f.W/f.H; } else newPage(); }
+      const bh=fh+84; room(bh+10);
+      cx.fillStyle="#fff"; cx.fillRect(M,y,CW,bh); cx.strokeStyle=C.line; cx.lineWidth=2; cx.strokeRect(M,y,CW,bh);
+      cx.drawImage(f.c,M+(CW-fw)/2,y+22,fw,fh); fnt(25,true); cx.fillStyle=C.mut; cx.textAlign="center"; cx.fillText(cap,PW/2,y+fh+38); cx.textAlign="left"; y+=bh+24;
     }
   }
-  pages.forEach((p,i)=>{ const x=p.getContext("2d"); x.font="20px "+FONT; x.fillStyle="#9aa4b5"; x.textAlign="center"; x.textBaseline="top"; x.fillText(`${i+1} / ${pages.length}`,PW/2,PH-60); });
-  const jpgs=pages.map(p=>{ const b=atob(p.toDataURL("image/jpeg",.88).split(",")[1]), u=new Uint8Array(b.length); for(let i=0;i<b.length;i++) u[i]=b.charCodeAt(i); return u; });
+  if(band){ bandPad(10); band=null; }
+  y+=24; room(60); fnt(21,false); cx.fillStyle="#9aa4b5"; wrapR(runs("※ 학습용으로 AI가 작성한 모범답안입니다. KS·ISO 표준 번호와 수치는 한 번 더 확인하세요."),CW,21).forEach(l=>{ cx.fillText(l.map(r=>r.ch).join(""),M,y); y+=32; });
+  /* 쪽마다 머리글·바닥글 */
+  const N=pages.length, today=todayStr();
+  pages.forEach((p,i)=>{ const x=p.getContext("2d"); x.textBaseline="top"; x.font="21px "+FONT; x.fillStyle="#9aa4b5";
+    if(i>0){ x.textAlign="left"; x.fillText(`제${q.r}회 ${q.s}교시 ${q.n}번 · 모범답안`,M,52); x.textAlign="right"; x.fillText(hd.cls.split(" > ").pop(),PW-M,52); x.strokeStyle="#e3e8ef"; x.lineWidth=1.5; x.beginPath(); x.moveTo(M,92); x.lineTo(PW-M,92); x.stroke(); }
+    x.strokeStyle="#e3e8ef"; x.lineWidth=1.5; x.beginPath(); x.moveTo(M,PH-86); x.lineTo(PW-M,PH-86); x.stroke();
+    x.textAlign="left"; x.fillText("품질관리기술사 학습노트",M,PH-68); x.textAlign="center"; x.fillText(`${i+1} / ${N}`,PW/2,PH-68); x.textAlign="right"; x.fillText(today,PW-M,PH-68); });
+  const jpgs=pages.map(p=>{ const b=atob(p.toDataURL("image/jpeg",.9).split(",")[1]), u=new Uint8Array(b.length); for(let i=0;i<b.length;i++) u[i]=b.charCodeAt(i); return u; });
   return pdfFromJpegs(jpgs,PW,PH);
 }
 function pdfFromJpegs(jpgs,wpx,hpx){
