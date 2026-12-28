@@ -710,7 +710,152 @@ const LS = "qe-note-v1";
 function lsLoad(){ try{ const j=JSON.parse(localStorage.getItem(LS)||"null"); if(j){ Object.assign(S.answers,j.answers||{}); S.settings=j.settings||{}; S.days=j.days||{}; } }catch(e){} }
 function lsSave(){ try{ localStorage.setItem(LS, JSON.stringify(S)); }catch(e){} }
 const Cloud = { db:null, uid:null, base:"", q:{}, state:"local" };
-function setSync(t){ $("#sync").textContent=t; }
+/* ---------------- GitHub 실시간 연동 (claude.ai판 ↔ GitHub판이 같은 기록을 공유) ----------------
+   claude.ai 계정 저장소에 쓰는 것과 함께 GitHub 비공개 저장소(notes/<문서>.json)에도 씁니다.
+   두 쪽을 비교해 더 최근(u) 기록으로 맞춥니다. GitHub판에서는 쓰지 않습니다. 토큰은 이 기기 브라우저에만 보관합니다. */
+const MIR=(()=>{
+  const KEY="qe-gh-mirror", enc=new TextEncoder(), sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  let cfg={repo:"kyungjecho-code/qe-note-data",branch:"main",token:""}; try{ Object.assign(cfg,JSON.parse(localStorage.getItem(KEY)||"{}")); }catch(e){}
+  const st={head:null,notesSha:null,cache:{},pend:new Map(),busy:false,timer:null,fail:0,polling:false,state:"off",msg:"",pr:null,base:null,path:"",cb:null,tried:new Set(),started:false};
+  const live=()=>!!cfg.token && !window.GHAPP;
+  const RP=p=>"/repos/"+cfg.repo+p;
+  async function gh(path,o={}){
+    let r;
+    try{ r=await fetch("https://api.github.com"+path,{method:o.method||"GET",cache:"no-store",headers:{"Authorization":"Bearer "+(o.token||cfg.token),"Accept":"application/vnd.github+json",...(o.body?{"Content-Type":"application/json"}:{})},body:o.body?JSON.stringify(o.body):undefined}); }
+    catch(e){ const err=new Error("GitHub에 접속하지 못했습니다(이 환경에서 막혀 있거나 인터넷이 끊김)"); err.status=0; throw err; }
+    if(!r.ok){ let m=""; try{ m=(await r.json()).message||""; }catch(e){} const err=new Error(m||("HTTP "+r.status)); err.status=r.status; throw err; }
+    return r.json();
+  }
+  function b64dec(s){ const bin=atob(String(s).replace(/\s/g,"")); const u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); return new TextDecoder().decode(u); }
+  async function gitSha(text){ const b=enc.encode(text), h=enc.encode("blob "+b.length+"\0"); const all=new Uint8Array(h.length+b.length); all.set(h); all.set(b,h.length); const d=await crypto.subtle.digest("SHA-1",all); return [...new Uint8Array(d)].map(x=>x.toString(16).padStart(2,"0")).join(""); }
+  async function pool(items,n,fn){ let i=0; await Promise.all(Array.from({length:Math.min(n,items.length)},async()=>{ while(i<items.length){ const it=items[i++]; await fn(it); } })); }
+  const touch=()=>{ try{ setSync(Cloud.lastSync||""); }catch(e){} };
+  const setState=(s,m)=>{ if(st.state!==s||st.msg!==(m||"")){ st.state=s; st.msg=m||""; touch(); } };
+
+  /* ----- 두 저장소의 기록을 합치고, 뒤처진 쪽에 써 넣음 ----- */
+  const U=x=>(x&&x.u)||0;
+  function mergeDays(p,g){ const m={}; for(const src of [p,g]) for(const [k,x] of Object.entries((src&&src.m)||{})){ if(!m[k]||U(x)>U(m[k])) m[k]=x; } return {m,u:Math.max(U(p),U(g))}; }
+  function emit(){
+    if(!st.cb||!st.pr) return;
+    if(!live()||st.state!=="ok"){ st.cb(st.pr); return; }
+    const prm=new Map(); st.pr.docs.forEach(d=>{ if(d.exists) prm.set(d.id,JSON.parse(JSON.stringify(d.data()||{}))); });
+    const ids=new Set([...prm.keys(),...Object.keys(st.cache)]);
+    const sP=prm.get("settings"), sG=st.cache.settings&&st.cache.settings.data, epoch=Math.max((sP&&sP.epoch)||0,(sG&&sG.epoch)||0);
+    const docs=[], toP=[], toG=[];
+    for(const id of ids){
+      const p=prm.get(id), g=st.cache[id]&&st.cache[id].data; let best;
+      if(id==="days"&&(p||g)){ best=mergeDays(p,g); const bs=JSON.stringify(best.m); if(!p||JSON.stringify(p.m)!==bs) toP.push([id,best]); if(!g||JSON.stringify(g.m)!==bs) toG.push([id,best]); }
+      else if(!g){ best=p; if(U(p)>=epoch) toG.push([id,best]); }
+      else if(!p){ best=g; if(U(g)>0&&U(g)>=epoch) toP.push([id,best]); }
+      else if(U(g)>U(p)){ best=g; toP.push([id,best]); }
+      else { best=p; if(U(p)>U(g)) toG.push([id,best]); }
+      if(best) docs.push({id,exists:true,data:()=>best});
+    }
+    const snap={docs,size:docs.length,empty:!docs.length,metadata:st.pr.metadata};
+    st.cb(snap);
+    for(const [id,d] of toP){ const k="P|"+id+"|"+JSON.stringify(d).length+"|"+U(d); if(st.tried.has(k)) continue; st.tried.add(k); try{ Promise.resolve(st.base.doc(st.path+"/"+id).set(JSON.parse(JSON.stringify(d)))).catch(()=>st.tried.delete(k)); }catch(e){ st.tried.delete(k); } }
+    for(const [id,d] of toG){ const k="G|"+id+"|"+JSON.stringify(d).length+"|"+U(d); if(st.tried.has(k)) continue; st.tried.add(k); enqueue(id,{text:JSON.stringify(d),data:JSON.parse(JSON.stringify(d))}); }
+  }
+
+  /* ----- GitHub에서 내려받기 ----- */
+  async function poll(){
+    if(st.polling||!live()) return; st.polling=true;
+    try{
+      if(st.state==="off") setState("conn");
+      const head=(await gh(RP("/git/ref/heads/"+cfg.branch))).object.sha; let changed=st.state!=="ok";
+      if(head!==st.head){
+        const cm=await gh(RP("/git/commits/"+head)), root=await gh(RP("/git/trees/"+cm.tree.sha)), ne=root.tree.find(e=>e.path==="notes"&&e.type==="tree");
+        if(!ne){ if(Object.keys(st.cache).length){ st.cache={}; changed=true; } st.notesSha=null; }
+        else if(ne.sha!==st.notesSha){
+          const nt=await gh(RP("/git/trees/"+ne.sha)), seen=new Set(), todo=[];
+          for(const e of nt.tree){ if(e.type!=="blob"||!e.path.endsWith(".json")) continue; const id=e.path.slice(0,-5); seen.add(id); if(!st.cache[id]||st.cache[id].sha!==e.sha) todo.push([id,e.sha]); }
+          for(const id of Object.keys(st.cache)) if(!seen.has(id)&&!st.pend.has(id)){ delete st.cache[id]; changed=true; }
+          await pool(todo,8,async([id,sha])=>{ if(st.pend.has(id)) return; const b=await gh(RP("/git/blobs/"+sha)); try{ st.cache[id]={sha,data:JSON.parse(b64dec(b.content))}; changed=true; }catch(e){} });
+          st.notesSha=ne.sha;
+        }
+        st.head=head;
+      }
+      st.started=true; st.fail=0; setState("ok");
+      if(changed) emit();
+    }catch(e){ setState("err",e.message||""); }
+    finally{ st.polling=false; }
+  }
+
+  /* ----- GitHub로 올리기 (모아서 한 번에, 최대 40건씩) ----- */
+  function enqueue(id,op){ st.pend.set(id,op); clearTimeout(st.timer); st.timer=setTimeout(flush,live()?5000:60000); }
+  async function flush(){
+    if(!live()||!st.pend.size) return;
+    if(st.busy){ st.timer=setTimeout(flush,1500); return; }
+    st.busy=true;
+    try{
+      while(st.pend.size){
+        const batch=new Map([...st.pend].slice(0,40)); batch.forEach((v,id)=>{ if(st.pend.get(id)===v) st.pend.delete(id); });
+        for(let attempt=0;;attempt++){
+          const head=(await gh(RP("/git/ref/heads/"+cfg.branch))).object.sha, cm=await gh(RP("/git/commits/"+head));
+          let exist=null;
+          if([...batch.values()].some(v=>v.del)){ const root=await gh(RP("/git/trees/"+cm.tree.sha)), ne=root.tree.find(e=>e.path==="notes"&&e.type==="tree"); exist=new Set(ne?(await gh(RP("/git/trees/"+ne.sha))).tree.map(e=>e.path):[]); }
+          const items=[]; batch.forEach((v,id)=>{ const path="notes/"+id+".json"; if(v.del){ if(exist.has(id+".json")) items.push({path,mode:"100644",type:"blob",sha:null}); } else items.push({path,mode:"100644",type:"blob",content:v.text}); });
+          if(!items.length) break;
+          const tr=await gh(RP("/git/trees"),{method:"POST",body:{base_tree:cm.tree.sha,tree:items}});
+          const nc=await gh(RP("/git/commits"),{method:"POST",body:{message:"학습노트 저장(claude.ai판) "+items.length+"건",tree:tr.sha,parents:[head]}});
+          try{ await gh(RP("/git/refs/heads/"+cfg.branch),{method:"PATCH",body:{sha:nc.sha,force:false}}); }
+          catch(e){ if(e.status===422&&attempt<5){ await sleep(400+Math.random()*800); continue; } throw e; }
+          if(head===st.head){ for(const [id,v] of batch){ if(v.del) delete st.cache[id]; else st.cache[id]={sha:await gitSha(v.text),data:v.data}; } const ne=tr.tree.find(e=>e.path==="notes"); st.notesSha=ne?ne.sha:null; st.head=nc.sha; }
+          break;
+        }
+      }
+      st.fail=0; if(st.state==="err") setState("ok");
+    }catch(e){
+      st.fail++; setState("err",e.message||"");
+      st.timer=setTimeout(flush,Math.min(120000,3000*2**st.fail));
+    }finally{ st.busy=false; }
+  }
+  /* 쓰기에 실패해 남은 것은 다음 poll 때 두 저장소 비교로 다시 올라감 */
+  function start(){
+    if(!live()||st.started&&st.iv) return; st.iv=setInterval(()=>{ if(document.visibilityState==="visible") poll(); },20000);
+    if(!st.lis){ st.lis=true;
+      document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") poll(); else if(st.pend.size) flush(); });
+      window.addEventListener("online",()=>{ poll(); flush(); }); window.addEventListener("pagehide",()=>{ if(st.pend.size) flush(); }); }
+    poll();
+  }
+  return {
+    cfg:()=>({...cfg}), tag:()=>!live()?"":({conn:" · GitHub 연결 중",ok:" · GitHub 연동 중",err:" · GitHub 연동 오류"})[st.state]||"", state:()=>st.state, msg:()=>st.msg, live,
+    wrap(db){
+      if(window.GHAPP) return db;
+      st.base=db; if(live()) start();
+      return {
+        collection:p=>({ onSnapshot:(cb,err)=>{ st.cb=cb; st.path=p; return db.collection(p).onSnapshot(snap=>{ st.pr=snap; emit(); },err); } }),
+        doc:p=>{ const id=String(p).split("/").pop(), d=db.doc(p); return {
+          set:data=>{ const r=d.set(data); if(live()){ const t=JSON.stringify(data); st.cache[id]={sha:null,data:JSON.parse(t)}; enqueue(id,{text:t,data:JSON.parse(t)}); } return r; },
+          delete:()=>{ const r=d.delete(); if(live()){ delete st.cache[id]; enqueue(id,{del:true}); } return r; } }; }
+      };
+    },
+    async test(token,repo){
+      try{ const r=await gh("/repos/"+repo,{token}); if(r.permissions&&r.permissions.push===false) return {ok:false,msg:"이 토큰에는 저장소 쓰기 권한이 없습니다. 토큰의 Contents 권한을 Read and write로 하세요."}; await gh("/repos/"+repo+"/git/ref/heads/"+cfg.branch,{token}); return {ok:true}; }
+      catch(e){ return {ok:false,status:e.status,msg: e.status===0?"claude.ai 안에서는 GitHub 접속이 막혀 있는 것으로 보입니다. 이 경우 실시간 연동은 쓸 수 없습니다.": e.status===401?"토큰이 올바르지 않거나 만료되었습니다.": e.status===404?"저장소를 찾을 수 없거나 토큰이 그 저장소에 접근할 수 없습니다. 저장소 이름과 토큰의 저장소 선택을 확인하세요.":"연결하지 못했습니다: "+e.message}; }
+    },
+    set(p){ cfg=Object.assign({},cfg,p); try{ localStorage.setItem(KEY,JSON.stringify(cfg)); }catch(e){}
+      clearInterval(st.iv); st.iv=null; clearTimeout(st.timer); st.head=null; st.notesSha=null; st.cache={}; st.tried=new Set(); st.started=false; st.fail=0; st.pend.clear();
+      if(live()){ setState("conn"); start(); } else { setState("off"); emit(); } touch(); }
+  };
+})();
+async function openMirror(){
+  const cur=MIR.cfg(); let tk,rp;
+  const ok=await confirmBox({title:"GitHub 실시간 연동", ok:"연결 시험 후 저장",
+    extra:cur.token?`<button class="btn danger" data-off>연동 끄기</button>`:"",
+    body:`<div class="small" style="line-height:1.6;margin:6px 0">여기서 저장하는 답안·첨삭·해설서·모범답안·손글씨가 GitHub 저장소에도 함께 저장되어, GitHub판에서도 같은 내용이 보입니다. 반대로 GitHub판에서 쓴 내용도 이쪽에 반영됩니다.<br>GitHub판에서 쓰는 <b>같은 토큰</b>을 입력하세요(저장소 Contents 권한 Read and write). 토큰은 이 기기 브라우저에만 보관됩니다.</div>
+      <label class="small">토큰${cur.token?" (이미 저장됨 · 바꿀 때만 입력)":""}</label><input id="mirTk" type="password" autocomplete="off" spellcheck="false" style="width:100%;margin:2px 0 8px" placeholder="github_pat_…">
+      <label class="small">저장소</label><input id="mirRp" type="text" autocomplete="off" spellcheck="false" style="width:100%;margin:2px 0" value="${esc(cur.repo)}">
+      <div class="small muted" style="margin-top:6px">현재 상태: ${esc(MIR.live()?({conn:"연결 중",ok:"연동 중",err:"오류 — "+MIR.msg(),off:"꺼짐"})[MIR.state()]||"":"꺼짐")}</div>`,
+    bind:bg=>{ tk=bg.querySelector("#mirTk"); rp=bg.querySelector("#mirRp"); const off=bg.querySelector("[data-off]"); if(off) off.onclick=e=>{ e.stopPropagation(); MIR.set({token:""}); closeModal(); toast("GitHub 연동을 껐습니다"); }; }});
+  if(!ok) return;
+  const token=(tk.value||"").trim()||cur.token, repo=(rp.value||"").trim()||cur.repo;
+  if(!token){ toast("토큰을 입력하세요"); return; }
+  toast("연결을 시험하는 중…"); const r=await MIR.test(token,repo);
+  if(!r.ok){ await confirmBox({title:"연결하지 못했습니다",body:`<p class="small" style="line-height:1.6">${esc(r.msg)}</p>`,ok:"확인"}); return; }
+  MIR.set({token,repo}); toast("GitHub 연동을 켰습니다. 처음에는 기록을 맞추느라 잠시 걸립니다");
+}
+function setSync(t){ Cloud.lastSync=t; $("#sync").textContent=t+MIR.tag(); }
 async function cloudInit(){
   const C = window.claude;
   if(!C || !C.use){ setSync("이 브라우저에만 저장"); return; }
@@ -719,10 +864,10 @@ async function cloudInit(){
   if(!db || !user){ setSync("이 브라우저에만 저장"); return; }
   let id=null; try{ id = await user.id(); }catch(e){}
   if(!id){ setSync("로그인 시 계정에 저장"); return; }
-  Cloud.db=db; Cloud.uid=id; Cloud.base="data/users/"+id;
+  Cloud.db=MIR.wrap(db); Cloud.uid=id; Cloud.base="data/users/"+id;
   setSync("GitHub 동기화 중…");
   const timer=setTimeout(()=>{ if(!Cloud.live) setSync("GitHub 연결 대기 중 · 이 기기에 보관"); },10000);
-  Cloud.unsub = db.collection(Cloud.base).onSnapshot(snap=>{
+  Cloud.unsub = Cloud.db.collection(Cloud.base).onSnapshot(snap=>{
     const changed=applyRemote(snap);
     if(!snap.metadata.fromCache){ clearTimeout(timer); Cloud.live=true; if(!Cloud.pushed){ Cloud.pushed=true; pushLocal(snap); } }
     setSync(snap.metadata.fromCache ? "계정 저장(오프라인 사본)" : "실시간 연동 중");
@@ -2210,7 +2355,7 @@ function viewMonitor(){
   const due=study.filter(d=>d.d<=t).reduce((s,d)=>s+d.q.length,0), got=Object.keys(firsts).length;
   return `<div class="stack">
     <div class="row" style="justify-content:space-between;align-items:flex-end"><div><h1>진도현황</h1><div class="small muted">계획 대비 누적 작성 문항과 매일의 학습 기록</div></div>
-      <div class="row"><button class="btn" id="bkOut">백업 파일 저장</button><span class="small muted" id="bkLast">${esc(bkLabel())}</span><label class="btn" for="bkIn">백업 불러오기</label><input type="file" id="bkIn" accept="application/json,.json" hidden><span class="sp"></span><button class="btn danger" id="rstBtn2">학습노트 초기화</button></div></div>
+      <div class="row"><button class="btn" id="bkOut">백업 파일 저장</button>${window.GHAPP?"":`<button class="btn" id="mirBtn">GitHub 연동${MIR.live()?" ✓":""}</button>`}<span class="small muted" id="bkLast">${esc(bkLabel())}</span><label class="btn" for="bkIn">백업 불러오기</label><input type="file" id="bkIn" accept="application/json,.json" hidden><span class="sp"></span><button class="btn danger" id="rstBtn2">학습노트 초기화</button></div></div>
     <div class="kpis">
       <div class="panel kpi"><div class="l">오늘까지 계획</div><div class="v">${due}</div><div class="small muted">신규 학습 문항</div></div>
       <div class="panel kpi"><div class="l">실제 작성</div><div class="v">${got}</div><div class="small ${got<due?"red":"muted"}">${got>=due?"계획보다 "+(got-due)+"문항 앞섬":"계획보다 "+(due-got)+"문항 늦음"}</div></div>
@@ -2254,6 +2399,7 @@ function barChart(days){
 }
 async function bindMonitor(){
   $("#bkOut").onclick=()=>saveBackup();
+  const mb2=$("#mirBtn"); if(mb2) mb2.onclick=()=>openMirror();
   $("#rstBtn2").onclick=()=>askReset();
   $("#bkIn").onchange=async e=>{ const f=e.target.files[0]; if(!f) return; try{ const j=JSON.parse(await f.text()); if(j.app!=="qe-note") throw 0; let n=0;
       const now=Date.now();   // 초기화 뒤에 불러온 기록도 모든 기기에 반영되도록 시각을 지금으로
