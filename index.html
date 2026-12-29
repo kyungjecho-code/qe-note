@@ -1058,7 +1058,7 @@ function viewNote(){
     </div>
     <div id="revOut"></div>`;
   else if(ui.sub==="review") body=reviewHtml(a);
-  else if(ui.sub==="model") body=`<div class="row" style="margin-bottom:10px"><button class="btn pen" id="modelBtn" ${JOB["model:"+id]?"disabled":""}>${a.model?"모범답안 다시 만들기":"모범답안 만들기"}</button>${a.model&&!JOB["model:"+id]?`<button class="btn" id="mdPdf">PDF로 저장</button><button class="btn" id="mdXls">엑셀로 저장</button>`:""}<span class="small muted">${q.p===10?"1교시 단답형 1~1.5페이지":"논술형 3페이지"} 분량의 고득점 기준 답안을 서론·본론·결론 구성과 도표를 넣어 작성합니다.${a.expl?" (해설서 내용을 참고합니다)":""}</span></div>${mem?`<div class="panel" style="margin:0 0 10px;padding:10px 12px;background:var(--navy-weak)"><div class="small" style="line-height:1.6"><b>품질경영 학습 순서</b> ① 모범답안을 읽고 구조와 핵심 키워드를 암기 → ② 「내 답안」에서 보지 않고 써 보기 → ③ AI 첨삭으로 빠진 부분 확인 ${a.model&&!JOB["model:"+id]?`<button class="btn" id="goAns" style="margin-left:8px">암기했으면 답안 쓰기 →</button>`:""}</div></div>`:""}${a.model&&!JOB["model:"+id]?`<details class="panel" style="margin:0 0 10px;padding:8px 12px"><summary class="small" style="cursor:pointer;color:var(--navy);font-weight:600">내용 추가·수정 요청 / 직접 편집</summary><div style="margin-top:8px"><textarea id="mdReq" rows="3" style="width:100%" placeholder="예) 서론에 ISO 9001:2015 품질경영 7원칙을 추가하고, 결론에 실무 적용 사례 1개를 넣어 주세요"></textarea><div class="row" style="margin-top:6px"><button class="btn pen" id="mdReqBtn">요청 반영해 다시 쓰기</button><button class="btn" id="mdEditBtn">직접 편집</button>${a.modelPrev?`<button class="btn" id="mdUndo">이전 버전으로 되돌리기</button>`:""}</div><div class="small muted" style="margin-top:4px">요청을 반영하면 현재 모범답안을 바탕으로 전체를 다시 씁니다. 마음에 들지 않으면 되돌릴 수 있습니다.</div></div></details>`:""}<div id="modelOut" class="md">${JOB["model:"+id]?(JOB["model:"+id].html||`<div class="loading"><span class="dot"></span>모범답안을 만드는 중입니다…</div>`):a.model?mdHtml(a.model):`<div class="muted small">아직 모범답안이 없습니다. 해설서를 먼저 만들면 더 정확합니다.</div>`}</div>`;
+  else if(ui.sub==="model") body=`<div class="row" style="margin-bottom:10px"><button class="btn pen" id="modelBtn" ${JOB["model:"+id]?"disabled":""}>${a.model?"모범답안 다시 만들기":"모범답안 만들기"}</button>${a.model&&!JOB["model:"+id]?`<button class="btn" id="mdPdf">PDF로 저장</button><button class="btn" id="mdXls">엑셀로 저장</button>`:""}<span class="small muted">${q.p===10?"1교시 단답형 1~1.5페이지":"논술형 3페이지"} 분량의 고득점 기준 답안을 서론·본론·결론 구성과 도표를 넣어 작성합니다.${a.expl?" (해설서 내용을 참고합니다)":""}</span></div>${mem?`<div class="panel" style="margin:0 0 10px;padding:10px 12px;background:var(--navy-weak)"><div class="small" style="line-height:1.6"><b>품질경영 학습 순서</b> ① 모범답안을 읽고 구조와 핵심 키워드를 암기 → ② 「내 답안」에서 보지 않고 써 보기 → ③ AI 첨삭으로 빠진 부분 확인 ${a.model&&!JOB["model:"+id]?`<button class="btn" id="goAns" style="margin-left:8px">암기했으면 답안 쓰기 →</button>`:""}</div></div>`:""}${a.model&&!JOB["model:"+id]?`<details class="panel" style="margin:0 0 10px;padding:8px 12px"><summary class="small" style="cursor:pointer;color:var(--navy);font-weight:600">내용 추가·수정 요청 / 직접 편집</summary><div style="margin-top:8px"><textarea id="mdReq" rows="3" style="width:100%" placeholder="예) 서론에 ISO 9001:2015 품질경영 7원칙을 추가하고, 결론에 실무 적용 사례 1개를 넣어 주세요 (그림·표 이미지는 여기에 붙여넣기(Ctrl+V)하거나 아래 「이미지 첨부」)"></textarea><div class="row" style="margin-top:6px;align-items:center"><button class="btn" id="mdImgBtn" type="button">이미지 첨부</button><input type="file" id="mdImgIn" accept="image/*" multiple hidden><span id="mdImgs" class="row" style="gap:6px"></span></div><div class="row" style="margin-top:6px"><button class="btn pen" id="mdReqBtn">요청 반영해 다시 쓰기</button><button class="btn" id="mdEditBtn">직접 편집</button>${a.modelPrev?`<button class="btn" id="mdUndo">이전 버전으로 되돌리기</button>`:""}</div><div class="small muted" style="margin-top:4px">요청을 반영하면 현재 모범답안을 바탕으로 전체를 다시 씁니다. 마음에 들지 않으면 되돌릴 수 있습니다.</div></div></details>`:""}<div id="modelOut" class="md">${JOB["model:"+id]?(JOB["model:"+id].html||`<div class="loading"><span class="dot"></span>모범답안을 만드는 중입니다…</div>`):a.model?mdHtml(a.model):`<div class="muted small">아직 모범답안이 없습니다. 해설서를 먼저 만들면 더 정확합니다.</div>`}</div>`;
   else if(ui.sub==="expl") body=`<div class="row" style="margin-bottom:10px"><button class="btn pen" id="explBtn" ${JOB["expl:"+id]?"disabled":""}>${a.expl?"해설서 다시 만들기":"해설서 만들기"}</button><span class="small muted">출제 의도, 모범 답안 목차, 핵심 키워드를 정리하고 답안에 넣을 도표·그림을 직접 그려 줍니다.</span></div><div id="explOut" class="md">${JOB["expl:"+id]?(JOB["expl:"+id].html||`<div class="loading"><span class="dot"></span>해설서를 만드는 중입니다…</div>`):a.expl?mdHtml(a.expl):`<div class="muted small">아직 해설서가 없습니다.</div>`}</div>`;
   else body=`<div class="today-list">${sibs.map(x=>todayItem(x)).join("")||`<div class="muted small">같은 소문항의 다른 기출이 없습니다.</div>`}</div>`;
   if(mem&&ui.sub==="answer"&&a.model) body+=`<details class="peek" style="margin-top:12px"><summary class="small" style="cursor:pointer;color:var(--navy);font-weight:600">막힐 때 모범답안 다시 보기</summary><div class="md" style="margin-top:8px">${mdHtml(a.model)}</div></details>`;
@@ -1100,7 +1100,16 @@ function bindNote(){
   }
   const eb=$("#explBtn"); if(eb) eb.onclick=()=>doExpl(id);
   const mb=$("#modelBtn"); if(mb) mb.onclick=()=>doModel(id);
-  const mq=$("#mdReqBtn"); if(mq) mq.onclick=()=>{ const t=($("#mdReq").value||"").trim(); if(!t){ toast("추가하거나 고치고 싶은 내용을 적어 주세요"); return; } doModel(id,t); };
+  const mq=$("#mdReqBtn"); if(mq){
+    const ta=$("#mdReq"), box=$("#mdImgs"), fin=$("#mdImgIn");
+    const draw=()=>{ box.innerHTML=""; (MDIMG[id]||[]).forEach((it,i)=>{ const w=document.createElement("span"); w.style.cssText="position:relative;display:inline-block"; const im=document.createElement("img"); im.src=it.url; im.style.cssText="height:48px;border:1px solid var(--line,#ccc);border-radius:4px;display:block"; const x=document.createElement("button"); x.type="button"; x.textContent="×"; x.title="이 이미지 빼기"; x.style.cssText="position:absolute;top:-6px;right:-6px;width:18px;height:18px;border-radius:9px;border:0;background:#c0392b;color:#fff;font-size:12px;line-height:18px;padding:0;cursor:pointer"; x.onclick=()=>{ URL.revokeObjectURL(it.url); MDIMG[id].splice(i,1); draw(); }; w.append(im,x); box.appendChild(w); }); };
+    const add=async files=>{ let n=0; for(const f of files){ if(!/^image\//.test(f.type)) continue; if((MDIMG[id]||[]).length>=4){ toast("이미지는 최대 4장까지 붙일 수 있습니다"); break; } const b=await shrinkImg(f); (MDIMG[id]||(MDIMG[id]=[])).push({blob:b,url:URL.createObjectURL(b)}); n++; } if(n) draw(); return n; };
+    draw();
+    ta.addEventListener("paste",e=>{ const fs=[...(e.clipboardData&&e.clipboardData.files||[])].filter(f=>/^image\//.test(f.type)); if(!fs.length) return; e.preventDefault(); add(fs).then(n=>{ if(n) toast("이미지 "+n+"장을 붙였습니다"); }); });
+    $("#mdImgBtn").onclick=()=>fin.click();
+    fin.onchange=()=>{ add([...fin.files]); fin.value=""; };
+    mq.onclick=()=>{ const t=(ta.value||"").trim(), imgs=(MDIMG[id]||[]).map(x=>x.blob); if(!t&&!imgs.length){ toast("추가하거나 고치고 싶은 내용을 적거나 이미지를 붙여 주세요"); return; } doModel(id,t||"첨부한 이미지의 내용을 반영해 주세요.",imgs); (MDIMG[id]||[]).forEach(x=>URL.revokeObjectURL(x.url)); delete MDIMG[id]; };
+  }
   const mu=$("#mdUndo"); if(mu) mu.onclick=()=>{ const a=S.answers[id]; if(!a||!a.modelPrev) return; const cur=a.model; a.model=a.modelPrev; a.modelPrev=cur; a.modelT=Date.now(); saveAnswer(id); render(); toast("이전 버전으로 되돌렸습니다 (다시 누르면 방금 버전으로 돌아갑니다)"); };
   const me=$("#mdEditBtn"); if(me) me.onclick=()=>{ const a=S.answers[id], o=$("#modelOut"); if(!a||!o) return;
     o.innerHTML=`<textarea id="mdTa" rows="24" style="width:100%;font-family:var(--f-mono,monospace);font-size:13px;line-height:1.6" spellcheck="false"></textarea><div class="row" style="margin-top:6px"><button class="btn pen" id="mdSave">저장</button><button class="btn" id="mdCancel">취소</button><span class="small muted">#### 제목, 번호, - 글머리, **굵게**, \`\`\`fig 그림 블록을 그대로 쓸 수 있습니다.</span></div>`;
@@ -1504,7 +1513,14 @@ ${FIGGUIDE}
     afterStudy(id,b0);
   }catch(e){ delete JOB[key]; if(here()){ const o=$("#explOut"); if(o) o.innerHTML=`<div class="redbox">${sampleErr(e)}</div>`; setBtn(false); } else toast("해설서 만들기에 실패했습니다. 해당 문항 해설서 탭에서 다시 시도하세요"); }
 }
-async function doModel(id,req){
+const MDIMG={};   // 모범답안 요청에 붙인 이미지 {noteId:[{blob,url}]}
+async function shrinkImg(f){
+  if(f.size<1.2e6) return f;   // 작은 이미지는 그대로
+  try{ const bm=await Promise.race([createImageBitmap(f),new Promise((_,rj)=>setTimeout(rj,4000))]), s=Math.min(1,1600/Math.max(bm.width,bm.height)); if(s>=1&&f.size<1.5e6) return f;
+    const cv=document.createElement("canvas"); cv.width=Math.round(bm.width*s); cv.height=Math.round(bm.height*s); const c=cv.getContext("2d"); c.fillStyle="#fff"; c.fillRect(0,0,cv.width,cv.height); c.drawImage(bm,0,0,cv.width,cv.height);
+    return await new Promise(r=>cv.toBlob(b=>r(b||f),"image/jpeg",0.88)); }catch(e){ return f; }
+}
+async function doModel(id,req,imgs){
   const q=Q[id], key="model:"+id, b0=sdCount(id); if(JOB[key]) return; JOB[key]={html:""};
   const here=()=>ui.view==="note"&&ui.note===id&&ui.sub==="model";
   const put=h=>{ if(JOB[key]) JOB[key].html=h; if(here()){ const o=$("#modelOut"); if(o) o.innerHTML=h; } };
@@ -1512,7 +1528,8 @@ async function doModel(id,req){
   setBtn(true); put(`<div class="loading"><span class="dot"></span>모범답안을 만드는 중입니다…</div>`);
   const sample=await getSample();
   if(!sample){ delete JOB[key]; if(here()){ $("#modelOut").innerHTML=`<div class="redbox">모범답안은 claude.ai에서 이 페이지를 열었을 때 만들 수 있습니다.</div>`; setBtn(false); } return; }
-  let att; try{ att=await withQImage(sample,id,null); }catch(e){ att={images:null,note:""}; }
+  let att; try{ att=await withQImage(sample,id,imgs&&imgs.length?imgs:null); }catch(e){ att={images:null,note:""}; }
+  if(imgs&&imgs.length&&att.images) att.note+=`\n(수험생이 요청과 함께 이미지 ${imgs.length}장을 첨부했습니다. 문제지 원문 다음 순서의 이미지가 그것이며, 추가·수정 요청의 참고 자료(그림·표·메모)입니다. 이미지 속 내용을 읽어 요청과 함께 반영하세요.)`;
   const A=S.answers[id]||{}, prevModel=A.model||"", ex=A.expl?"\n[참고: 이미 만든 해설서(출제 의도·목차·키워드)]\n"+A.expl.replace(/```fig[\s\S]*?```/g,"").slice(0,3500)+"\n":"";
   const prompt=`당신은 품질관리기술사 시험 채점위원 경력이 있는 합격 답안 작성 전문가입니다. 아래 기출문제에 대해 고득점(상위권) 기준의 모범답안을 한국어로 작성하세요. KS·ISO 표준 번호와 공식은 정확히 쓰고, 확실하지 않은 수치는 쓰지 마세요. 수식은 되도록 일반 문자로 쓰고(예: R², eᵢ, Σ(xᵢ−x̄)², σ/√n), 분수·적분처럼 복잡한 식만 $…$ 안에 LaTeX로 쓰세요.${att.note}
 ${qContext(q)}${ex}
