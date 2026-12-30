@@ -929,9 +929,16 @@ function viewHome(){
       </div>
     </div></div>`;
 }
+const dupTag=q=>q.dup?`<span class="chip" style="background:#fff3cd;color:#7a5a00" title="${q.dup.map(x=>`제${Q[x].r}회 ${Q[x].s}교시 ${Q[x].n}번`).join(", ")}와(과) 동일한 문제">동일문제 ${q.dup.length}</span>`:"";
+function dupBanner(q){
+  if(!q.dup) return "";
+  const rows=q.dup.map(x=>{ const o=Q[x], a=S.answers[x]||{}, n=sdCount(x), has=[a.text||a.hw?"답안":"",a.reviews&&a.reviews.length?"첨삭":"",a.expl?"해설서":"",a.model?"모범답안":""].filter(Boolean);
+    return `<a class="btn" href="#note-${x}" style="margin:2px 6px 2px 0">제${o.r}회(${o.y}) ${o.s}교시 ${o.n}번 · ${o.p}점 → 바로가기</a><span class="small muted">학습 ${n}회${has.length?" · 작성됨: "+has.join(", "):" · 작성 내용 없음"}</span>`; }).join("<br>");
+  return `<div class="panel" style="margin:0;padding:8px 12px;background:#fff8e1;border-color:#f0d98a"><div class="small" style="margin-bottom:4px"><b>동일한 기출문제가 있습니다</b> · 문제 본문이 똑같으므로 한쪽에서 쓴 답안·해설서·모범답안을 다른 쪽에서 참고하세요.</div>${rows}</div>`;
+}
 function todayItem(id){
   const q=Q[id], r=R[q.k], s=status(id);
-  return `<a href="#note-${id}"><span class="ck ${s!=="none"?"on":""}">${s!=="none"?"✓":""}</span><span style="min-width:0"><span class="meta small muted"><span class="rid">${q.r}회 ${q.s}교시 ${q.n}번</span> · ${q.p}점 · ${typeTag(q)} ${stTag(id)}</span><br><span>${esc(q.t.split("\n")[0].slice(0,90))}</span><br><span class="small muted">${esc(r.area)} › ${esc(r.topic)}</span></span></a>`;
+  return `<a href="#note-${id}"><span class="ck ${s!=="none"?"on":""}">${s!=="none"?"✓":""}</span><span style="min-width:0"><span class="meta small muted"><span class="rid">${q.r}회 ${q.s}교시 ${q.n}번</span> · ${q.p}점 · ${typeTag(q)} ${stTag(id)} ${dupTag(q)}</span><br><span>${esc(q.t.split("\n")[0].slice(0,90))}</span><br><span class="small muted">${esc(r.area)} › ${esc(r.topic)}</span></span></a>`;
 }
 function weakList(n){ return D.qs.map(q=>q.id).filter(id=>lastScore(id)!=null && lastScore(id)<70).sort((a,b)=>lastScore(a)-lastScore(b)).slice(0,n); }
 function calcStreak(){ let n=0, d=todayStr(); const act=x=>x && ((x.w||0)+(x.e||0)+(x.r||0))>0; if(!act(S.days[d])) d=addDays(d,-1); while(act(S.days[d])){ n++; d=addDays(d,-1); } return n; }
@@ -1001,7 +1008,7 @@ function studyLine(id){ const sd=sdOf(id); if(!sd.length) return ""; const f=d=>
   return `<div class="small" style="margin-top:4px;color:var(--navy)">학습 ${sd.length}회 · 마지막 ${f(sd[sd.length-1])}${sd.length>1?" (처음 "+f(sd[0])+")":""}${sc!=null?" · 첨삭 "+sc+"점":""}</div>`; }
 function qCard(q){
   const r=R[q.k];
-  return `<a class="qcard" href="#note-${q.id}"><div class="meta"><span class="rid">제${q.r}회</span><span>${q.y}</span><span>${q.s}교시 ${q.n}번</span><span>${q.p}점</span>${typeTag(q)}${stTag(q.id)}${r.count>=4?hotTag(r):""}</div>
+  return `<a class="qcard" href="#note-${q.id}"><div class="meta"><span class="rid">제${q.r}회</span><span>${q.y}</span><span>${q.s}교시 ${q.n}번</span><span>${q.p}점</span>${typeTag(q)}${stTag(q.id)}${dupTag(q)}${r.count>=4?hotTag(r):""}</div>
    <div class="txt">${esc(q.t)}</div><div class="cls">${esc(chName(q.ch))} › ${esc(r.area)} › ${esc(r.topic)}</div>${studyLine(q.id)}</a>`;
 }
 function bindBrowse(){
@@ -1070,6 +1077,7 @@ function viewNote(){
     </div>
     <div class="panel stack">
       <div class="row"><h1 class="num">제${q.r}회 ${q.s}교시 ${q.n}번</h1><span class="chip">${q.y}년</span><span class="chip">${q.p}점</span>${typeTag(q)}${stTag(id)}<span class="chip ${sdCount(id)?"t-okc":""}" title="${sdOf(id).map(md).join(", ")}">학습 ${sdCount(id)}회</span><span class="sp"></span><button class="btn" id="markBtn" title="종이에 손으로 답안을 쓴 날 눌러 학습 횟수를 기록합니다">${sdOf(id).includes(todayStr())?"오늘 학습 완료 ✓":"오늘 학습함 체크"}</button><button class="btn" id="anBtn">기출 분석표</button></div>
+      ${dupBanner(q)}
       <div class="qimg-wrap"><img class="qimg" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" data-qimg="${q.id}" alt="제${q.r}회 ${q.s}교시 ${q.n}번 문제 원문" onerror="this.closest('.qimg-wrap').hidden=true;this.closest('.panel').querySelector('.qtxt').open=true"></div>
       <details class="qtxt small"><summary class="muted">텍스트로 보기 (검색용 추출본 · 수식 기호는 빠질 수 있음)</summary><div class="qbox" style="margin-top:6px">${esc(q.t)}</div></details>
     </div>
@@ -2393,6 +2401,8 @@ function setDday(){ const n=diffDays(todayStr(),EXAM); $("#dday").textContent = 
   }catch(e){ $("#app").innerHTML=GHAPP.loadErr(e); return; }
   D.qs.forEach(q=>{ Q[q.id]=q; }); D.rows.forEach((r,i)=>{ r.ord=i; r.qids=[]; R[r.key]=r; });
   D.qs.forEach(q=>{ R[q.k].qids.push(q.id); q.ch=R[q.k].ch; if(!q.ty) q.ty = R[q.k].type==="calc"?"calc":"desc"; });
+  { const g={}; D.qs.forEach(q=>{ const k=q.t.replace(/\s+/g,""); (g[k]||(g[k]=[])).push(q.id); });   // 문제 본문이 같은 기출 묶기
+    Object.values(g).forEach(a=>{ if(a.length>1) a.forEach(id=>{ Q[id].dup=a.filter(x=>x!==id).sort((x,y)=>Q[y].r-Q[x].r); }); }); }
   await hwLoadAll();
   render();
   cloudInit();
