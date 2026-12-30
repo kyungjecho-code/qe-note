@@ -265,6 +265,14 @@ button.gt-l:hover{background:var(--navy-weak)}
 .hw-pages{display:flex;flex-direction:column;gap:14px;padding:14px;background:var(--sheet2);align-items:center}
 .hw-page{position:relative;width:100%;max-width:860px;box-shadow:0 1px 4px rgba(0,0,0,.18);border-radius:2px;background:#fff}
 .hw-page canvas{display:block;width:100%;border-radius:2px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.sheet-wrap.kb{overflow:visible}
+textarea.sheet.blk-t{min-height:120px;resize:none;overflow:hidden}
+textarea.sheet.blk-t.first{min-height:300px}
+.kb-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 10px;border-bottom:1px solid var(--line)}
+.blk-d{border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--sheet2)}
+.blk-h{display:flex;gap:6px;align-items:center;padding:6px 10px}
+.blk-h .btn{padding:3px 9px;font-size:13px}
+#blkTools .hw-tools{position:sticky;top:62px;z-index:4}
 .hw-ed{display:block;border:2px solid #2b7de9;border-radius:6px;background:rgba(255,255,255,.97);padding:4px 6px;resize:none;line-height:1.3;box-shadow:0 2px 8px rgba(0,0,0,.25)}
 .hw-ed-wrap{display:flex;flex-direction:column;align-items:flex-start}
 .dg-box .hw-tools{position:static}
@@ -1047,7 +1055,7 @@ function viewNote(){
   let body="";
   if(ui.sub==="answer" && hwOn()) body=hwBody(id,q,a,target);
   else if(ui.sub==="answer") body=`
-    <div class="sheet-wrap">
+    <div class="sheet-wrap kb">
       <div class="sheet-bar">
         <button class="btn" id="tmBtn">${ui.tmOn?"타이머 정지":"타이머 시작"}</button>
         <span class="timer num" id="tm">00:00</span><span class="small muted">권장 ${target}분</span>
@@ -1055,14 +1063,9 @@ function viewNote(){
         <button class="btn" id="tplBtn">답안 구조 넣기</button>
         <span class="small muted num" id="cnt"></span>
       </div>
-      <textarea class="sheet" id="ans" spellcheck="false" placeholder="여기에 답안을 쓰세요.&#10;1. 개요 → 2. 본론(정의·원리·도표·절차) → 3. 결론(실무 적용)&#10;손으로 쓴 답안은 아래에서 사진으로 첨삭받을 수 있습니다.">${esc(a.text||"")}</textarea>
+      <div class="kb-bar small"><button class="btn" id="dgIns" title="글 칸 안에서 커서를 놓은 자리에 도식 칸을 끼웁니다">커서 위치에 도식 넣기</button><span class="muted">도식(글자상자·화살표 등)을 글 사이 원하는 곳에 넣고, 위·아래로 옮길 수 있습니다.</span></div>
+      ${kbHtml(id)}
     </div>
-    <details class="panel dg-box" id="dgBox" ${a.dg?"open":""} style="margin:0 0 10px;padding:0">
-      <summary class="small" style="cursor:pointer;padding:9px 12px;color:var(--navy);font-weight:600">도식 그리기 (글자상자·화살표 등)${a.dg?` · 도형 ${a.dg}개`:""}</summary>
-      ${hwToolbar()}
-      <div class="hw-pages"><div class="hw-page" data-p="${DGP}"><canvas aria-label="도식 그리기 면"></canvas><button class="hw-clr" data-clr="${DGP}">도식 지우기</button></div></div>
-      <div class="small muted" style="padding:6px 12px 10px;line-height:1.5"><span id="dgSaved">${a.dgu?"자동 저장됨 "+new Date(a.dgu).toLocaleString("ko-KR"):"그리면 자동으로 저장됩니다"}</span> · 「상자·타원·화살표·직선」은 끌어서 그리고(상자·타원은 이어서 글자 입력), 「글자」는 눌러서 입력합니다. 「선택」으로 도형을 누르면 이동·크기 조절, 선택한 도형을 다시 누르면 글자 수정. 그린 도식은 AI 첨삭에도 함께 보냅니다.</div>
-    </details>
     <div class="row">
       <button class="btn pri" id="saveBtn">답안 저장</button>
       <button class="btn pen" id="revBtn">AI 첨삭 받기</button>
@@ -1093,25 +1096,75 @@ function viewNote(){
     <div class="panel"><div class="subtabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" data-sub="${k}" class="${ui.sub===k?"on":""}">${l}</button>`).join("")}</div>${body}</div>
   </div>`;
 }
+/* ---- 키보드 답안: 글 칸(t)과 도식 칸(d)을 섞어 쌓는 편집기. a.bl=[{t:"t",v:글}|{t:"d",p:도식쪽번호}] ; a.text 는 [도식 N] 표시를 넣은 글 ---- */
+const KB={sel:null}, KB_MAXD=6;
+function kbNorm(bl){ const o=[]; for(const b of bl){ const p=o[o.length-1]; if(b.t==="t"&&p&&p.t==="t") p.v=(p.v&&b.v)?p.v+"\n"+b.v:(p.v||b.v); else o.push(Object.assign({},b)); }
+  if(!o.length||o[0].t!=="t") o.unshift({t:"t",v:""}); if(o[o.length-1].t!=="t") o.push({t:"t",v:""}); return o; }
+function kbSrc(id){ const a=S.answers[id]||{}; if(a.bdraft) return kbNorm(a.bdraft); if(a.bl) return kbNorm(a.bl);
+  let tx=a.text||""; if(a.draft&&a.draft!==tx) tx=a.draft; const bl=[{t:"t",v:tx}]; if(a.dg>0) bl.push({t:"d",p:DGP}); return kbNorm(bl); }
+function kbText(bl){ let n=0; return bl.map(b=>b.t==="t"?b.v:"[도식 "+(++n)+"]").join("\n"); }
+function kbChars(bl){ return bl.filter(b=>b.t==="t").map(b=>b.v).join("").replace(/\s/g,"").length; }
+function kbDom(){ const box=$("#blks"); if(!box) return null; return [...box.querySelectorAll(".blk")].map(el=>el.dataset.k==="t"?{t:"t",v:el.querySelector("textarea").value}:{t:"d",p:+el.dataset.p}); }
+function kbSyncDraft(){ const bl=kbDom(); if(!bl) return; const id=$("#blks").dataset.id; if(!id||!Q[id]) return; if(!S.answers[id]&&!bl.some(b=>b.t==="d"||b.v)) return; (S.answers[id]||(S.answers[id]={})).bdraft=bl; }
+function kbPages(id){ const a=S.answers[id]||{}, s=new Set(); [a.bdraft,a.bl].forEach(l=>(l||[]).forEach(b=>{ if(b.t==="d") s.add(b.p); })); if(!a.bl&&!a.bdraft&&a.dg>0) s.add(DGP); return s; }
+function dgTotal(id){ const a=S.answers[id]||{}; const l=a.bdraft||a.bl; let n=0; for(const p of (l?l.filter(b=>b.t==="d").map(b=>b.p):(a.dg>0?[DGP]:[]))) n+=hwStrokes(hwKey(id,p)).length; return n; }
+const KB_PH="여기에 답안을 쓰세요.\n1. 개요 → 2. 본론(정의·원리·도표·절차) → 3. 결론(실무 적용)\n손으로 쓴 답안은 아래에서 사진으로 첨삭받을 수 있습니다.";
+function kbBlocksInner(bl){ let n=0;
+  return bl.map((b,i)=>b.t==="t"?`<div class="blk" data-k="t"><textarea class="sheet blk-t${i===0?" first":""}" spellcheck="false" placeholder="${i===0?esc(KB_PH):"이어서 쓰세요"}">${esc(b.v)}</textarea></div>`
+    :`<div class="blk blk-d" data-k="d" data-p="${b.p}"><div class="blk-h small"><b>도식 ${++n}</b><span class="sp"></span><button class="btn" data-bk="mv" title="글 칸에서 커서를 놓은 자리로 이 도식을 옮깁니다">커서 위치로 옮기기</button><button class="btn" data-bk="up">↑</button><button class="btn" data-bk="dn">↓</button><button class="btn" data-bk="del">삭제</button></div><div class="hw-pages"><div class="hw-page" data-p="${b.p}"><canvas aria-label="도식 ${n}"></canvas><button class="hw-clr" data-clr="${b.p}">도식 지우기</button></div></div></div>`).join(""); }
+function kbHtml(id){ const bl=kbSrc(id); return `<div id="blkTools" ${bl.some(b=>b.t==="d")?"":"hidden"}>${hwToolbar()}</div><div id="blks" data-id="${id}">${kbBlocksInner(bl)}</div>`; }
+function kbGrow(ta){ ta.style.height="auto"; ta.style.height=Math.max(ta.scrollHeight+2,ta.classList.contains("first")?300:120)+"px"; }
+function kbWire(id,q){
+  const box=$("#blks"), upd=()=>{ const c=$("#cnt"); if(c) c.textContent=kbChars(kbDom())+"자"; };
+  let dt; const draftSave=()=>{ clearTimeout(dt); dt=setTimeout(()=>{ kbSyncDraft(id); lsSave(); },600); };
+  box.querySelectorAll(".blk-t").forEach(ta=>{ kbGrow(ta); ta.oninput=()=>{ kbGrow(ta); upd(); draftSave(); };
+    const mem=()=>{ KB.sel={ta,pos:ta.selectionStart}; }; ["blur","keyup","click","select"].forEach(ev=>ta.addEventListener(ev,mem)); });
+  box.querySelectorAll("[data-bk]").forEach(b=>b.onclick=()=>kbAct(id,q,b.dataset.bk,[...box.children].indexOf(b.closest(".blk"))));
+  box.querySelectorAll(".hw-page").forEach(el=>hwPageInit(el,id,+el.dataset.p,q,1)); hwBindClr(id); upd();
+}
+function kbRender(id,q,bl){ bl=kbNorm(bl); const box=$("#blks"); box.innerHTML=kbBlocksInner(bl); (S.answers[id]||(S.answers[id]={})).bdraft=bl; lsSave();
+  $("#blkTools").hidden=!bl.some(b=>b.t==="d"); KB.sel=null; kbWire(id,q); }
+function kbBind(id,q){ kbWire(id,q); $("#dgIns").onclick=()=>kbAct(id,q,"ins"); }
+function kbCursor(bl){ // 커서가 있던 글 칸의 위치 → [칸번호, 글자위치]
+  const box=$("#blks"); if(KB.sel&&box.contains(KB.sel.ta)){ const i=[...box.children].indexOf(KB.sel.ta.closest(".blk")); return [i,Math.min(KB.sel.pos,bl[i].v.length)]; }
+  return null; }
+function kbSplitIns(bl,at,item){ const [i,pos]=at, v=bl[i].v; bl.splice(i,1,{t:"t",v:v.slice(0,pos).replace(/\n+$/,"")},item,{t:"t",v:v.slice(pos).replace(/^\n+/,"")}); }
+async function kbAct(id,q,act,i){
+  const bl=kbDom(); if(!bl) return; const nd=bl.filter(b=>b.t==="d").length;
+  if(act==="ins"){
+    if(nd>=KB_MAXD){ toast("도식은 한 답안에 "+KB_MAXD+"개까지 넣을 수 있습니다"); return; }
+    const used=kbPages(id); bl.forEach(b=>{ if(b.t==="d") used.add(b.p); }); let p=DGP; while(used.has(p)) p++;
+    const at=kbCursor(bl)||(()=>{ const j=bl.map(x=>x.t).lastIndexOf("t"); return [j,bl[j].v.length]; })();
+    kbSplitIns(bl,at,{t:"d",p}); kbRender(id,q,bl);
+    const el=document.querySelector(`#blks .blk-d[data-p="${p}"]`); if(el) el.scrollIntoView({behavior:"smooth",block:"center"}); toast("도식 칸을 넣었습니다. 위쪽 도구로 그리세요"); return; }
+  if(act==="up"||act==="dn"){ const j=act==="up"?i-1:i+1; if(j<0||j>=bl.length) return; [bl[i],bl[j]]=[bl[j],bl[i]]; kbRender(id,q,bl); return; }
+  if(act==="del"){ const b=bl[i]; if(hwStrokes(hwKey(id,b.p)).length && !(await confirmBox({title:"이 도식을 삭제할까요?",ok:"삭제",body:`<p style="margin:8px 0">그려 둔 도형이 모두 사라집니다. 「답안 저장」 후에는 되돌릴 수 없습니다.</p>`}))) return;
+    bl.splice(i,1); kbRender(id,q,bl); return; }
+  if(act==="mv"){ const at=kbCursor(bl); if(!at){ toast("먼저 옮길 자리의 글 칸 안을 눌러 커서를 놓으세요"); return; }
+    const item=bl[i]; let k2=i; kbSplitIns(bl,at,{t:"d",p:item.p,_n:1}); if(at[0]<i) k2+=2; bl.splice(k2,1); kbRender(id,q,bl.map(b=>b.t==="d"?{t:"d",p:b.p}:b)); return; }
+}
+function kbPrune(id,bl){ const keep=new Set(bl.filter(b=>b.t==="d").map(b=>b.p)), pre=id+"_";
+  for(const k of Object.keys(HW)){ if(!k.startsWith(pre)) continue; const p=+k.slice(pre.length); if(p>=DGP&&!keep.has(p)){ delete HW[k]; HWDEC.delete(k); hwPut(k,null); HWS.undo=HWS.undo.filter(o=>o.k!==k); HWS.redo=HWS.redo.filter(o=>o.k!==k); if(Cloud.db) Cloud.db.doc(Cloud.base+"/h_"+k).delete().catch(()=>{}); } } }
+function kbSave(id,notify){
+  const bl=kbNorm(kbDom()||kbSrc(id)), a=S.answers[id]||(S.answers[id]={}), old=JSON.stringify(a.bl||null), hasD=bl.some(b=>b.t==="d");
+  kbPrune(id,bl); delete a.bdraft; if(hasD) a.bl=bl; else delete a.bl; a.dg=dgTotal(id);
+  const txt=kbText(bl); doSave(id,txt,notify);
+  if(!notify && (a.text||"")===txt && JSON.stringify(a.bl||null)!==old) saveAnswer(id); }
 const TPL = q => q.p===10
   ? "1. 개요(정의)\n - \n\n2. 핵심 내용\n - \n - \n - \n\n3. 실무 적용 / 결론\n - "
   : "1. 개요\n - 정의:\n - 목적·필요성:\n\n2. 본론\n 2.1 원리·구성 (도표/그림)\n - \n 2.2 절차·방법\n - \n 2.3 비교·장단점\n - \n\n3. 결론 (실무 적용 사례, 기술사 의견)\n - ";
 let tmInt=null, tmStart=0, tmAcc=0;
 function bindNote(){
-  document.querySelectorAll("[data-sub]").forEach(b=>b.onclick=()=>{ ui.sub=b.dataset.sub; render(); });
+  document.querySelectorAll("[data-sub]").forEach(b=>b.onclick=()=>{ if(ui.note) kbSyncDraft(ui.note); ui.sub=b.dataset.sub; render(); });
   const id=ui.note; if(!id||!Q[id]) return; const q=Q[id];
-  document.querySelectorAll("[data-hwmode]").forEach(b=>b.onclick=()=>{ hwFlush(); localStorage.setItem("qe-hw-mode",b.dataset.hwmode); render(); });
+  document.querySelectorAll("[data-hwmode]").forEach(b=>b.onclick=()=>{ hwFlush(); kbSyncDraft(id); localStorage.setItem("qe-hw-mode",b.dataset.hwmode); render(); });
   if($("#hwPages")) hwMount(id,q);
-  else if($("#dgBox")){ hwMount(id,q,true); const bx=$("#dgBox"), pg=bx.querySelector(".hw-page"); bx.addEventListener("toggle",()=>{ if(bx.open&&pg._size) pg._size(); }); }
+  else if($("#blks")) hwMount(id,q,true);
   if(JOB["rev:"+id] && $("#revOut") && $("#revBtn")){ $("#revBtn").disabled=true; $("#revOut").innerHTML=`<div class="panel loading" style="margin-top:12px"><span class="dot"></span><span id="revMsg">첨삭 중입니다…</span></div>`; }
-  const ta=$("#ans");
-  if(ta){
-    const upd=()=>{ $("#cnt").textContent=ta.value.replace(/\s/g,"").length+"자"; };
-    upd();
-    let dt; ta.oninput=()=>{ upd(); clearTimeout(dt); dt=setTimeout(()=>{ const a=S.answers[id]||(S.answers[id]={}); a.draft=ta.value; lsSave(); },600); };
-    if(S.answers[id] && S.answers[id].draft && S.answers[id].draft!==S.answers[id].text && !ta.value) ta.value=S.answers[id].draft;
-    $("#tplBtn").onclick=()=>{ if(ta.value.trim()){ ta.value+= "\n\n"+TPL(q); } else ta.value=TPL(q); upd(); ta.focus(); };
-    $("#saveBtn").onclick=()=>{ const b=sdCount(id); doSave(id,ta.value,true); if(sdCount(id)>b) render(); afterStudy(id,b); };
+  if($("#blks")){
+    kbBind(id,q);
+    $("#tplBtn").onclick=()=>{ const bl=kbDom(), i=bl.map(x=>x.t).lastIndexOf("t"); bl[i].v=bl[i].v.trim()?bl[i].v+"\n\n"+TPL(q):TPL(q); kbRender(id,q,bl); const tas=$("#blks").querySelectorAll(".blk-t"); const l=tas[tas.length-1]; if(l) l.focus(); };
+    $("#saveBtn").onclick=()=>{ const b=sdCount(id); kbSave(id,true); if(sdCount(id)>b) render(); afterStudy(id,b); };
     $("#revBtn").onclick=()=>doReview(id);
     $("#img").onchange=e=>{ const f=e.target.files[0]; ui.img=f||null; $("#imgName").textContent=f?("첨부: "+f.name+" · AI 첨삭 받기를 누르세요"):""; const pb=$("#phBox"); if(pb){ pb.innerHTML=""; if(f){ const im=document.createElement("img"); im.className="ans-photo"; im.src=URL.createObjectURL(f); pb.appendChild(im); } else pb.innerHTML=phHtml(id); bindZoom(); } };
     bindTimer(q);
@@ -1284,9 +1337,9 @@ function hwSave(id,p){
   const k=hwKey(id,p); clearTimeout(HWS.t[k]); delete HWS.t[k];
   const pg=hwSer(k,id,p); HW[k]=pg; hwPut(k,pg); cloudWrite("h_"+k);
   if(p>=DGP){   // 키보드 답안의 도식 면
-    const a=S.answers[id]||(S.answers[id]={}), now=Date.now(); a.dg=hwStrokes(k).length; a.dgu=now; if(a.dg&&!a.first) a.first=now;
-    if(a.dg&&markStudy(id)) bumpDay("w"); saveAnswer(id);
-    const el=$("#dgSaved"); if(el) el.textContent="자동 저장됨 "+new Date(now).toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"}); return; }
+    const a=S.answers[id]||(S.answers[id]={}), now=Date.now(); a.dg=dgTotal(id); a.dgu=now; if(a.dg&&!a.first) a.first=now;
+    if(a.dg&&markStudy(id)) bumpDay("w"); if($("#blks")&&ui.note===id) kbSave(id,false); else saveAnswer(id);
+    return; }
   const a=S.answers[id]||(S.answers[id]={}), n=hwPages(id), had=(a.hw&&a.hw.k)||0, now=Date.now();
   a.hw={n,k:hwCount(id),u:now}; if(!a.first&&a.hw.k) a.first=now;
   if(a.hw.k && markStudy(id)) bumpDay(had?"e":"w");
@@ -1436,9 +1489,7 @@ function hwMount(id,q,dgOnly){
   document.querySelectorAll("[data-hww]").forEach(b=>b.onclick=()=>{ HWS.wid=+b.dataset.hww; if(HWS.tool==="eraser") hwSetTool("pen"); setOn("[data-hww]","hww",HWS.wid); hwRestyle(id,"w",HWS.wid); });
   document.querySelectorAll("[data-hwc]").forEach(b=>b.onclick=()=>{ HWS.col=+b.dataset.hwc; if(HWS.tool==="eraser") hwSetTool("pen"); setOn("[data-hwc]","hwc",HWS.col); hwRestyle(id,"c",HWS.col); });
   $("#hwFinger").onchange=e=>{ HWS.finger=e.target.checked; localStorage.setItem("qe-hw-finger",HWS.finger?"1":"0"); document.querySelectorAll(".hw-page canvas").forEach(c=>c.style.touchAction=HWS.finger?"none":"pan-x pan-y"); };
-  document.querySelectorAll("[data-clr]").forEach(b=>b.onclick=()=>{ const p=+b.dataset.clr, k=hwKey(id,p), st=hwStrokes(k); if(!st.length) return;
-    const op={k,t:"del",items:[]}; for(let i=st.length-1;i>=0;i--) op.items.push({s:st[i],i}); st.length=0; HWS.undo.push(op); HWS.redo=[];
-    const el=document.querySelector(`.hw-page[data-p="${p}"]`); el._draw(); hwDirty(id,p); toast((p>=DGP?"도식":(p+1)+"쪽")+"을 지웠습니다. 실행취소로 되돌릴 수 있습니다"); });
+  hwBindClr(id);
   document.querySelectorAll("[data-hwa]").forEach(b=>b.onclick=async()=>{
     const a=b.dataset.hwa;
     if(a==="undo"){ const op=HWS.undo.pop(); if(op){ hwApply(op,true); HWS.redo.push(op); } return; }
@@ -1456,6 +1507,11 @@ function hwMount(id,q,dgOnly){
       ans.hw=Object.assign({},ans.hw,{n:n0-1}); ans.hw.k=hwCount(id); saveAnswer(id); render(); }
   });
   if(!dgOnly){ bindTimer(q); $("#revBtn").onclick=()=>doReview(id); }
+}
+function hwBindClr(id){
+  document.querySelectorAll("[data-clr]").forEach(b=>b.onclick=()=>{ const p=+b.dataset.clr, k=hwKey(id,p), st=hwStrokes(k); if(!st.length) return;
+    const op={k,t:"del",items:[]}; for(let i=st.length-1;i>=0;i--) op.items.push({s:st[i],i}); st.length=0; HWS.undo.push(op); HWS.redo=[];
+    const el=document.querySelector(`.hw-page[data-p="${p}"]`); el._draw(); hwDirty(id,p); toast((p>=DGP?"도식":(p+1)+"쪽")+"을 지웠습니다. 실행취소로 되돌릴 수 있습니다"); });
 }
 function hwRestyle(id,f,v){   // 선택한 도형이 있으면 색·굵기(글자 크기)를 바로 바꿈
   const sl=HWS.sel; if(!sl||!hwStrokes(sl.k).includes(sl.s)||sl.s[f]===v) return; sl.s[f]=v; hwRedrawAll();
@@ -1480,7 +1536,7 @@ async function hwImages(id){
     out.push(cvBlob(cv)); }
   return out;
 }
-function dgBlob(id){ const cv=document.createElement("canvas"); cv.width=1400; cv.height=Math.round(1400*HWDH/HWW); hwDraw(cv,hwKey(id,DGP),Q[id],DGP,1); const b=cvBlob(cv); HWCV.delete(b); return b; }
+function dgBlob(id,p){ p=p||DGP; const cv=document.createElement("canvas"); cv.width=1400; cv.height=Math.round(1400*HWDH/HWW); hwDraw(cv,hwKey(id,p),Q[id],p,1); const b=cvBlob(cv); HWCV.delete(b); return b; }
 async function hwMerge(blobs){
   try{ const bms=blobs.map(b=>HWCV.get(b)); if(bms.some(x=>!x)) return null; const cols=Math.min(2,bms.length), rows=Math.ceil(bms.length/cols);
     const cv=document.createElement("canvas"); cv.width=1000*cols; cv.height=1414*rows; const ctx=cv.getContext("2d"); ctx.fillStyle="#fff"; ctx.fillRect(0,0,cv.width,cv.height);
@@ -1512,21 +1568,21 @@ async function doReview(id){
   try{ await doReview0(id); } finally{ delete JOB[key]; }
 }
 async function doReview0(id){
-  const q=Q[id], ta=$("#ans"), hwm=!ta&&!!$("#hwPages"), text=ta?ta.value:"", b0=sdCount(id);
+  const q=Q[id], hasKb=!!$("#blks"), hwm=!hasKb&&!!$("#hwPages"), text=hasKb?kbText(kbDom()):"", b0=sdCount(id);
   const hwImgs=hwm? await hwImages(id) : [];
   const img=hwm? null : ui.img;
   if(!hwm) hwFlush();
-  const dg=(!hwm&&hwStrokes(hwKey(id,DGP)).length)? dgBlob(id) : null;
+  const dgs=hasKb? kbDom().filter(b=>b.t==="d"&&hwStrokes(hwKey(id,b.p)).length).slice(0,3).map(b=>dgBlob(id,b.p)) : [];
   if(hwm && !hwImgs.length){ toast("답안지에 펜슬로 먼저 써 주세요"); return; }
   if(!hwm && !text.trim() && !img){ toast("답안을 쓰거나 손글씨 사진을 첨부하세요"); return; }
-  if(text.trim()) doSave(id,text,false);
+  if(hasKb) kbSave(id,false); else if(text.trim()) doSave(id,text,false);
   const out=$("#revOut"); const btn=$("#revBtn"); btn.disabled=true;
   out.innerHTML=`<div class="panel loading" style="margin-top:12px"><span class="dot"></span><span id="revMsg">채점위원 관점으로 첨삭 중입니다…</span></div>`;
   const sample=await getSample();
   if(!sample){ out.innerHTML=`<div class="redbox" style="margin-top:12px">AI 첨삭은 claude.ai에서 이 페이지를 열었을 때 쓸 수 있습니다. 답안은 저장되었습니다.</div>`; btn.disabled=false; return; }
   let att;
-  try{ att=await withQImage(sample,id,hwm?hwImgs:[dg,img].filter(Boolean)); }catch(e){ att={images:null,note:""}; }
-  if(dg && att.images && att.images.includes(dg)) att.note+="\n(문제지 원문 바로 다음 이미지는 수험생이 답안 옆에 직접 그린 도식(글자상자·화살표)입니다. 도식의 구성·정확성·표현도 채점에 포함해 평가하세요.)";
+  try{ att=await withQImage(sample,id,hwm?hwImgs:[...dgs,img].filter(Boolean)); }catch(e){ att={images:null,note:""}; }
+  { const nd=dgs.filter(x=>att.images&&att.images.includes(x)).length; if(nd) att.note+="\n(문제지 원문 다음 이미지 "+nd+"장은 수험생이 답안 중간에 직접 그린 도식(글자상자·화살표)입니다. 이미지 순서대로 답안 본문의 [도식 1], [도식 2]… 표시 위치에 들어가는 그림입니다. 도식의 구성·정확성·위치 적절성도 채점에 포함해 평가하세요.)"; }
   if(hwm && !att.images){ out.innerHTML=`<div class="redbox" style="margin-top:12px">이 환경에서는 손글씨 첨삭을 쓸 수 없습니다.</div>`; btn.disabled=false; return; }
   if(img && !(att.images && att.images.includes(img))){ out.innerHTML=`<div class="redbox" style="margin-top:12px">이 환경에서는 사진 첨삭을 쓸 수 없습니다. 답안을 입력해 주세요.</div>`; btn.disabled=false; return; }
   const prompt=`당신은 한국산업인력공단 품질관리기술사 필기시험 채점위원이자 수험 지도 전문가입니다. 아래 수험생 답안을 기술사 채점 기준(정확성, 핵심 키워드, 논리 구성, 도표·그림 활용, 실무 적용·기술사 견해, 분량)에 따라 첨삭하세요.${att.note}${img?"\n(마지막 첨부 이미지는 수험생이 손으로 쓴 답안 사진입니다.)":""}${hwm?"\n(문제지 원문 다음의 첨부 이미지는 수험생이 답안지에 펜슬로 직접 쓴 손글씨 답안 "+hwImgs.length+"쪽입니다. 여러 쪽이 한 이미지에 나란히 있을 수 있습니다. 손글씨와 그림·도표를 읽고 첨삭하세요.)":""}
@@ -1597,7 +1653,7 @@ function reviewHtml(a){
 }
 function bindReview(){
   document.querySelectorAll("[data-rv]").forEach(b=>b.onclick=()=>{ ui.revIdx=+b.dataset.rv; render(); });
-  const u=$("#useOutline"); if(u) u.onclick=()=>{ const a=S.answers[ui.note]; const rs=a.reviews; const v=rs[ui.revIdx!=null&&rs[ui.revIdx]?ui.revIdx:rs.length-1]; a.draft=((a.text||"")+"\n\n[첨삭 반영 목차]\n"+v.outline.join("\n")).trim(); lsSave(); ui.sub="answer"; render(); const ta=$("#ans"); if(ta){ ta.value=a.draft; ta.focus(); } toast("목차를 붙였습니다. 다듬은 뒤 저장하세요"); };
+  const u=$("#useOutline"); if(u) u.onclick=()=>{ const a=S.answers[ui.note]; const rs=a.reviews; const v=rs[ui.revIdx!=null&&rs[ui.revIdx]?ui.revIdx:rs.length-1]; const bl=kbSrc(ui.note), li=bl.map(x=>x.t).lastIndexOf("t"); bl[li].v=((bl[li].v||"")+"\n\n[첨삭 반영 목차]\n"+v.outline.join("\n")).trim(); a.bdraft=bl; lsSave(); ui.sub="answer"; render(); toast("목차를 붙였습니다. 다듬은 뒤 저장하세요"); };
 }
 const FIGGUIDE=`공통 키: "type", "title"(그림 제목), "search"(이 그림을 이미지 검색할 한국어 키워드 2~4단어), "caption"(선택, 한 줄 설명)
 type별 키 — 맞는 type이 있으면 반드시 그 type을 쓰세요:
@@ -2508,12 +2564,11 @@ function parseHash(){
 }
 function render(){
   if(!D) return;
-  const keep = ui.view==="note" && ui.sub==="answer" && $("#ans") ? $("#ans").value : null;
+  if(ui.view==="note" && ui.sub==="answer" && $("#blks")) kbSyncDraft(ui.note);
   const app=$("#app");
   const v=ui.view;
   app.innerHTML = v==="browse"?viewBrowse(): v==="note"?viewNote(): v==="plan"?viewPlan(): v==="monitor"?viewMonitor(): viewHome();
   document.querySelectorAll("#tabs a").forEach(a=>a.classList.toggle("on",a.dataset.v===v));
-  if(keep!=null && $("#ans") && keep!==(S.answers[ui.note]||{}).text) $("#ans").value=keep;
   if(v==="browse") bindBrowse(); if(v==="note"){ bindNote(); bindReview(); bindZoom(); } if(v==="plan") bindPlan(); if(v==="monitor") bindMonitor();
 }
 function refresh(){ // re-render unless the viewer is typing or drawing
