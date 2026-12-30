@@ -265,6 +265,9 @@ button.gt-l:hover{background:var(--navy-weak)}
 .hw-pages{display:flex;flex-direction:column;gap:14px;padding:14px;background:var(--sheet2);align-items:center}
 .hw-page{position:relative;width:100%;max-width:860px;box-shadow:0 1px 4px rgba(0,0,0,.18);border-radius:2px;background:#fff}
 .hw-page canvas{display:block;width:100%;border-radius:2px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.hw-ed{display:block;border:2px solid #2b7de9;border-radius:6px;background:rgba(255,255,255,.97);padding:4px 6px;resize:none;line-height:1.3;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.hw-ed-wrap{display:flex;flex-direction:column;align-items:flex-start}
+.dg-box .hw-tools{position:static}
 .hw-clr{position:absolute;bottom:8px;right:8px;font-size:12px;padding:3px 8px;border:1px solid #d5dce5;border-radius:5px;background:rgba(255,255,255,.9);color:#5d6878;cursor:pointer}
 .hw-foot{padding:8px 10px;border-top:1px solid var(--line)}
 .ans-photo{display:block;max-width:100%;max-height:340px;margin:8px 0;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:zoom-in}
@@ -1054,6 +1057,12 @@ function viewNote(){
       </div>
       <textarea class="sheet" id="ans" spellcheck="false" placeholder="여기에 답안을 쓰세요.&#10;1. 개요 → 2. 본론(정의·원리·도표·절차) → 3. 결론(실무 적용)&#10;손으로 쓴 답안은 아래에서 사진으로 첨삭받을 수 있습니다.">${esc(a.text||"")}</textarea>
     </div>
+    <details class="panel dg-box" id="dgBox" ${a.dg?"open":""} style="margin:0 0 10px;padding:0">
+      <summary class="small" style="cursor:pointer;padding:9px 12px;color:var(--navy);font-weight:600">도식 그리기 (글자상자·화살표 등)${a.dg?` · 도형 ${a.dg}개`:""}</summary>
+      ${hwToolbar()}
+      <div class="hw-pages"><div class="hw-page" data-p="${DGP}"><canvas aria-label="도식 그리기 면"></canvas><button class="hw-clr" data-clr="${DGP}">도식 지우기</button></div></div>
+      <div class="small muted" style="padding:6px 12px 10px;line-height:1.5"><span id="dgSaved">${a.dgu?"자동 저장됨 "+new Date(a.dgu).toLocaleString("ko-KR"):"그리면 자동으로 저장됩니다"}</span> · 「상자·타원·화살표·직선」은 끌어서 그리고(상자·타원은 이어서 글자 입력), 「글자」는 눌러서 입력합니다. 「선택」으로 도형을 누르면 이동·크기 조절, 선택한 도형을 다시 누르면 글자 수정. 그린 도식은 AI 첨삭에도 함께 보냅니다.</div>
+    </details>
     <div class="row">
       <button class="btn pri" id="saveBtn">답안 저장</button>
       <button class="btn pen" id="revBtn">AI 첨삭 받기</button>
@@ -1093,6 +1102,7 @@ function bindNote(){
   const id=ui.note; if(!id||!Q[id]) return; const q=Q[id];
   document.querySelectorAll("[data-hwmode]").forEach(b=>b.onclick=()=>{ hwFlush(); localStorage.setItem("qe-hw-mode",b.dataset.hwmode); render(); });
   if($("#hwPages")) hwMount(id,q);
+  else if($("#dgBox")){ hwMount(id,q,true); const bx=$("#dgBox"), pg=bx.querySelector(".hw-page"); bx.addEventListener("toggle",()=>{ if(bx.open&&pg._size) pg._size(); }); }
   if(JOB["rev:"+id] && $("#revOut") && $("#revBtn")){ $("#revBtn").disabled=true; $("#revOut").innerHTML=`<div class="panel loading" style="margin-top:12px"><span class="dot"></span><span id="revMsg">첨삭 중입니다…</span></div>`; }
   const ta=$("#ans");
   if(ta){
@@ -1151,6 +1161,8 @@ function doSave(id,text,notify){
    쪽마다 획(벡터)으로 저장: 문서 h_<문항>_<쪽>. 좌표는 2000×2828(A4 비율), 압력 0~15, 차분+가변길이 문자 인코딩. */
 const HW={}, HWDEC=new Map();
 const HWW=2000, HWH=2828, HW_MAXP=4, HW_LIM=230000;
+const HWDH=1100, DGP=10, HW_FS=[36,46,60];            // 도식 면(키보드 답안용)은 쪽 번호 10, 높이 1100
+const hwH=p=>p>=DGP?HWDH:HWH;
 const HWCOL=["#161d2e","#1f4fbf","#c8321f"], HWWID=[3.4,5,8], HWCOLN=["검정","파랑","빨강"], HWWIDN=["가늘게","보통","굵게"];
 const HWS={tool:"pen",col:0,wid:1,finger:localStorage.getItem("qe-hw-finger")==="1",drawing:false,last:0,undo:[],redo:[],qid:null,t:{}};
 const B64A="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", B64I={}; [...B64A].forEach((c,i)=>{ B64I[c]=i; });
@@ -1159,8 +1171,8 @@ function hwEnc(pts){ const o=[]; let px=0,py=0,pp=0; for(const q of pts){ hwEncN
 function hwDec(s){ const v=[]; let z=0,sh=1; for(let i=0;i<s.length;i++){ const k=B64I[s[i]]; if(k===undefined) continue; if(k>=32){ z+=(k-32)*sh; sh*=32; } else { z+=k*sh; v.push(z%2?-(z+1)/2:z/2); z=0; sh=1; } }
   const pts=[]; let x=0,y=0,p=0; for(let i=0;i+2<v.length;i+=3){ x+=v[i]; y+=v[i+1]; p+=v[i+2]; pts.push([x,y,p]); } return pts; }
 const hwKey=(q,p)=>q+"_"+p;
-function hwStrokes(k){ if(!HWDEC.has(k)){ const pg=HW[k]; HWDEC.set(k,((pg&&pg.s)||[]).map(s=>({c:s.c|0,w:s.w|0,pts:hwDec(String(s.d||""))}))); } return HWDEC.get(k); }
-function hwSer(k,qid,p){ return {q:qid,p,s:hwStrokes(k).map(s=>({c:s.c,w:s.w,d:hwEnc(s.pts)})),u:Date.now()}; }
+function hwStrokes(k){ if(!HWDEC.has(k)){ const pg=HW[k]; HWDEC.set(k,((pg&&pg.s)||[]).map(s=>{ const o={c:s.c|0,w:s.w|0,pts:hwDec(String(s.d||""))}; if(s.k){ o.k=String(s.k); o.tx=String(s.t||""); } return o; })); } return HWDEC.get(k); }
+function hwSer(k,qid,p){ return {q:qid,p,s:hwStrokes(k).map(s=>{ const o={c:s.c,w:s.w,d:hwEnc(s.pts)}; if(s.k){ o.k=s.k; o.t=s.tx||""; } return o; }),u:Date.now()}; }
 const hwPages=qid=>{ const a=S.answers[qid]; return Math.max(1,Math.min(HW_MAXP,(a&&a.hw&&a.hw.n)||1)); };
 function hwCount(qid){ let n=0; for(let p=0;p<hwPages(qid);p++) n+=hwStrokes(hwKey(qid,p)).length; return n; }
 const hwHas=qid=>{ const a=S.answers[qid]; return !!(a&&a.hw&&a.hw.k); };
@@ -1181,6 +1193,7 @@ function hwClearAll(){ for(const k in HW) delete HW[k]; HWDEC.clear(); HWS.undo=
 const hwLW=(s,p)=>HWWID[s.w]*(0.62+0.6*(p/15));
 function hwStroke(ctx,s){
   const pts=s.pts; if(!pts.length) return;
+  if(s.k){ ctx.save(); hwShape(ctx,s); ctx.restore(); return; }
   ctx.strokeStyle=HWCOL[s.c]||HWCOL[0]; ctx.lineCap="round"; ctx.lineJoin="round";
   let p0=pts[0], m0=p0;
   for(let i=1;i<pts.length;i++){ const p1=pts[i], m1=[(p0[0]+p1[0])/2,(p0[1]+p1[1])/2];
@@ -1189,6 +1202,11 @@ function hwStroke(ctx,s){
 }
 function hwDraw(cv,k,q,p,n){
   const ctx=cv.getContext("2d",{desynchronized:true}), sc=cv.width/HWW; ctx.setTransform(1,0,0,1,0,0); ctx.fillStyle="#fff"; ctx.fillRect(0,0,cv.width,cv.height); ctx.setTransform(sc,0,0,sc,0,0);
+  if(p>=DGP){   // 도식 면: 점 격자
+    ctx.fillStyle="#d3dae4"; for(let x=50;x<HWW;x+=50) for(let y=50;y<HWDH;y+=50) ctx.fillRect(x-1.5,y-1.5,3,3);
+    ctx.fillStyle="#8a93a3"; ctx.font="26px sans-serif"; ctx.textBaseline="top"; ctx.fillText("도식 · 제"+q.r+"회 "+q.s+"교시 "+q.n+"번",30,18);
+    for(const s of hwStrokes(k)) hwStroke(ctx,s); return;
+  }
   ctx.fillStyle="#8a93a3"; ctx.font="30px sans-serif"; ctx.textBaseline="middle";
   ctx.fillText("제"+q.r+"회 "+q.s+"교시 "+q.n+"번 ("+q.p+"점)",180,110); ctx.textAlign="right"; ctx.fillText((p+1)+" / "+n+"쪽",HWW-80,110); ctx.textAlign="left";
   ctx.strokeStyle="#e3a59c"; ctx.lineWidth=2.5; ctx.beginPath(); ctx.moveTo(150,170); ctx.lineTo(150,HWH-40); ctx.stroke();
@@ -1206,7 +1224,51 @@ function hwSegDraw(cv,s){
   const p0=s.pts[n-2], p1=s.pts[n-1], m0=s._m||p0, m1=[(p0[0]+p1[0])/2,(p0[1]+p1[1])/2];
   ctx.beginPath(); ctx.lineWidth=hwLW(s,p0[2]); ctx.moveTo(m0[0],m0[1]); ctx.quadraticCurveTo(p0[0],p0[1],m1[0],m1[1]); ctx.stroke(); s._m=m1;
 }
+/* ---- 도형(상자·타원·화살표·선·글자): 획과 같은 목록에 k(종류)·tx(글자)를 더해 저장 ---- */
+const _mc=document.createElement("canvas").getContext("2d");
+function hwWrap(ctx,text,maxW){ const out=[]; for(const para of String(text).split("\n")){ let ln=""; for(const ch of para){ if(ln&&ctx.measureText(ln+ch).width>maxW){ out.push(ln); ln=ch; } else ln+=ch; } out.push(ln); } return out; }
+function hwTextLayout(ctx,s,maxW,maxH){ let fs=HW_FS[s.w]||46, lines; for(;;){ ctx.font=fs+"px sans-serif"; lines=hwWrap(ctx,s.tx||"",maxW); if(lines.length*fs*1.3<=maxH||fs<=22) break; fs-=2; } return {fs,lines}; }
+function hwShText(ctx,s,x,y,w,h){ if(!s.tx) return; const L=hwTextLayout(ctx,s,Math.max(10,w-28),Math.max(10,h-28)), lh=L.fs*1.3; ctx.font=L.fs+"px sans-serif"; ctx.textBaseline="middle"; ctx.textAlign="center";
+  const y0=y+h/2-(L.lines.length-1)*lh/2; L.lines.forEach((t,i)=>ctx.fillText(t,x+w/2,y0+i*lh)); ctx.textAlign="left"; }
+function hwTextSize(s){ const fs=HW_FS[s.w]||46; _mc.font=fs+"px sans-serif"; const ls=String(s.tx||"").split("\n"); return [Math.max(40,...ls.map(t=>_mc.measureText(t).width)),Math.max(1,ls.length)*fs*1.3]; }
+function hwShapeBB(s){ const a=s.pts[0], b=s.pts[1]||a;
+  if(s.k==="text"){ const [w,h]=hwTextSize(s); return [a[0],a[1],a[0]+w,a[1]+h]; }
+  return [Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])]; }
+function hwShape(ctx,s){
+  const a=s.pts[0], b=s.pts[1]||a, bb=hwShapeBB(s), x=bb[0], y=bb[1], w=bb[2]-bb[0], h=bb[3]-bb[1];
+  ctx.strokeStyle=ctx.fillStyle=HWCOL[s.c]||HWCOL[0]; ctx.lineCap="round"; ctx.lineJoin="round"; ctx.lineWidth=HWWID[s.w]*0.85;
+  if(s.k==="box"){ ctx.strokeRect(x,y,w,h); hwShText(ctx,s,x,y,w,h); }
+  else if(s.k==="ell"){ ctx.beginPath(); ctx.ellipse(x+w/2,y+h/2,Math.max(w/2,1),Math.max(h/2,1),0,0,Math.PI*2); ctx.stroke(); hwShText(ctx,s,x+w*0.14,y+h*0.14,w*0.72,h*0.72); }
+  else if(s.k==="line"||s.k==="arrow"){
+    ctx.beginPath(); ctx.moveTo(a[0],a[1]); ctx.lineTo(b[0],b[1]); ctx.stroke();
+    const L=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    if(s.k==="arrow"&&L>1){ const t=Math.atan2(b[1]-a[1],b[0]-a[0]), hs=Math.min(46,L*0.5)+HWWID[s.w]*1.6;
+      ctx.beginPath(); ctx.moveTo(b[0],b[1]); ctx.lineTo(b[0]-hs*Math.cos(t-0.42),b[1]-hs*Math.sin(t-0.42)); ctx.lineTo(b[0]-hs*Math.cos(t+0.42),b[1]-hs*Math.sin(t+0.42)); ctx.closePath(); ctx.fill(); } }
+  else if(s.k==="text"&&s.tx){ const fs=HW_FS[s.w]||46; ctx.font=fs+"px sans-serif"; ctx.textBaseline="top"; ctx.textAlign="left"; String(s.tx).split("\n").forEach((t,i)=>ctx.fillText(t,a[0],a[1]+i*fs*1.3)); }
+}
+function hwSegDist(a,b,x,y){ const dx=b[0]-a[0], dy=b[1]-a[1], L=dx*dx+dy*dy; if(!L) return Math.hypot(x-a[0],y-a[1]); const t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/L)); return Math.hypot(a[0]+t*dx-x,a[1]+t*dy-y); }
+function hwShapeHit(s,x,y,r,inside){
+  const bb=hwShapeBB(s);
+  if(s.k==="line"||s.k==="arrow") return hwSegDist(s.pts[0],s.pts[1]||s.pts[0],x,y)<r;
+  const inb=x>=bb[0]-r&&x<=bb[2]+r&&y>=bb[1]-r&&y<=bb[3]+r;
+  if(s.k==="text"||inside) return inb;
+  if(!inb) return false;
+  if(s.k==="box") return Math.min(Math.abs(x-bb[0]),Math.abs(x-bb[2]))<r||Math.min(Math.abs(y-bb[1]),Math.abs(y-bb[3]))<r;
+  const rx=Math.max((bb[2]-bb[0])/2,1), ry=Math.max((bb[3]-bb[1])/2,1);   // 타원: 둘레 근처
+  return Math.abs(Math.hypot((x-bb[0]-rx)/rx,(y-bb[1]-ry)/ry)-1)*Math.min(rx,ry)<r;
+}
+function hwPick(k,pt){ let best=null,bs=1e18; for(const s of hwStrokes(k)){ if(!s.k||!hwShapeHit(s,pt[0],pt[1],26,true)) continue;
+  const bb=hwShapeBB(s), sc=(s.k==="line"||s.k==="arrow")?0:(s.k==="text"?1:2+(bb[2]-bb[0])*(bb[3]-bb[1])/1e7); if(sc<=bs){ bs=sc; best=s; } } return best; }
+function hwHandles(s){ if(s.k==="text") return []; if(s.k==="arrow"||s.k==="line") return [s.pts[0],s.pts[1]]; const b=hwShapeBB(s); return [[b[0],b[1]],[b[2],b[1]],[b[0],b[3]],[b[2],b[3]]]; }
+function hwSelDraw(cv,k){
+  const sl=HWS.sel; if(!sl||sl.k!==k) return; if(!hwStrokes(k).includes(sl.s)){ HWS.sel=null; return; }
+  const ctx=cv.getContext("2d"), sc=cv.width/HWW, b=hwShapeBB(sl.s); ctx.save(); ctx.setTransform(sc,0,0,sc,0,0); ctx.setLineDash([10,8]); ctx.lineWidth=2.5; ctx.strokeStyle="#2b7de9";
+  ctx.strokeRect(b[0]-10,b[1]-10,b[2]-b[0]+20,b[3]-b[1]+20); ctx.setLineDash([]); ctx.fillStyle="#fff";
+  for(const h of hwHandles(sl.s)){ ctx.beginPath(); ctx.arc(h[0],h[1],14,0,Math.PI*2); ctx.fill(); ctx.stroke(); } ctx.restore();
+}
+function hwRedrawAll(){ document.querySelectorAll(".hw-page").forEach(el=>el._draw&&el._draw()); }
 function hwHit(s,x,y,r){
+  if(s.k) return hwShapeHit(s,x,y,r,false);
   if(!s._bb){ let a=1e9,b=1e9,c=-1e9,d=-1e9; for(const q of s.pts){ a=Math.min(a,q[0]); b=Math.min(b,q[1]); c=Math.max(c,q[0]); d=Math.max(d,q[1]); } s._bb=[a,b,c,d]; }
   const bb=s._bb; if(x<bb[0]-r||x>bb[2]+r||y<bb[1]-r||y>bb[3]+r) return false;
   for(let i=0;i<s.pts.length;i++){ const q=s.pts[i]; if(Math.hypot(q[0]-x,q[1]-y)<r) return true;
@@ -1221,6 +1283,10 @@ function hwDirty(id,p){
 function hwSave(id,p){
   const k=hwKey(id,p); clearTimeout(HWS.t[k]); delete HWS.t[k];
   const pg=hwSer(k,id,p); HW[k]=pg; hwPut(k,pg); cloudWrite("h_"+k);
+  if(p>=DGP){   // 키보드 답안의 도식 면
+    const a=S.answers[id]||(S.answers[id]={}), now=Date.now(); a.dg=hwStrokes(k).length; a.dgu=now; if(a.dg&&!a.first) a.first=now;
+    if(a.dg&&markStudy(id)) bumpDay("w"); saveAnswer(id);
+    const el=$("#dgSaved"); if(el) el.textContent="자동 저장됨 "+new Date(now).toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"}); return; }
   const a=S.answers[id]||(S.answers[id]={}), n=hwPages(id), had=(a.hw&&a.hw.k)||0, now=Date.now();
   a.hw={n,k:hwCount(id),u:now}; if(!a.first&&a.hw.k) a.first=now;
   if(a.hw.k && markStudy(id)) bumpDay(had?"e":"w");
@@ -1233,7 +1299,8 @@ window.addEventListener("pagehide",hwFlush);
 /* 실행취소 */
 function hwApply(op,undo){
   const st=hwStrokes(op.k);
-  if(op.t==="add"){ if(undo){ const i=st.indexOf(op.items[0].s); if(i>=0) st.splice(i,1); } else st.push(op.items[0].s); }
+  if(op.t==="mod"){ const v=undo?op.b:op.a; if(v.pts) op.s.pts=v.pts.map(q=>q.slice()); if(v.tx!==undefined) op.s.tx=v.tx; }
+  else if(op.t==="add"){ if(undo){ const i=st.indexOf(op.items[0].s); if(i>=0) st.splice(i,1); } else st.push(op.items[0].s); }
   else if(undo){ for(let j=op.items.length-1;j>=0;j--) st.splice(Math.min(op.items[j].i,st.length),0,op.items[j].s); }
   else { for(const it of op.items){ const i=st.indexOf(it.s); if(i>=0) st.splice(i,1); } }
   const i=op.k.lastIndexOf("_"), id=op.k.slice(0,i), p=+op.k.slice(i+1);
@@ -1241,6 +1308,18 @@ function hwApply(op,undo){
   hwDirty(id,p);
 }
 /* 손글씨 화면 */
+const HWTOOLS=[["pen","펜"],["eraser","지우개"],["sel","선택"],["box","상자"],["ell","타원"],["arrow","화살표"],["line","직선"],["text","글자"]];
+function hwToolbar(){
+  const on=(c,v)=>c===v?"on":"";
+  return `<div class="hw-tools" role="toolbar" aria-label="손글씨·도식 도구">
+      <div class="seg">${HWTOOLS.map(([k,l])=>`<button class="btn ${on(HWS.tool,k)}" data-hwt="${k}">${l}</button>`).join("")}</div>
+      <div class="seg">${HWWIDN.map((l,i)=>`<button class="btn ${on(HWS.wid,i)}" data-hww="${i}" title="${l} (글자 크기도 바뀝니다)" aria-label="${l}"><i class="hw-dot" style="width:${5+i*3}px;height:${5+i*3}px"></i></button>`).join("")}</div>
+      <div class="seg">${HWCOLN.map((l,i)=>`<button class="btn ${on(HWS.col,i)}" data-hwc="${i}" title="${l}" aria-label="${l}"><i class="hw-dot" style="background:${HWCOL[i]}"></i></button>`).join("")}</div>
+      <button class="btn" data-hwa="undo">실행취소</button><button class="btn" data-hwa="redo">다시 실행</button>
+      <button class="btn" data-hwa="seledit" title="선택한 상자·타원·글자의 내용을 고칩니다">글자 수정</button><button class="btn" data-hwa="seldel" title="선택한 도형을 지웁니다">선택 삭제</button>
+      <span class="sp"></span><label class="small hw-fg"><input type="checkbox" id="hwFinger" ${HWS.finger?"checked":""}> 손가락으로도 쓰기</label>
+    </div>`;
+}
 function hwBody(id,q,a,target){
   const n=hwPages(id), rec=q.p===10?"1~1.5쪽":"3쪽", on=(c,v)=>c===v?"on":"";
   return `<div class="sheet-wrap">
@@ -1249,43 +1328,76 @@ function hwBody(id,q,a,target){
       <span class="timer num" id="tm">00:00</span><span class="small muted">권장 ${target}분 · ${rec}</span>
       <span class="sp"></span>${hwModeSeg(true)}
     </div>
-    <div class="hw-tools" role="toolbar" aria-label="손글씨 도구">
-      <div class="seg"><button class="btn ${on(HWS.tool,"pen")}" data-hwt="pen">펜</button><button class="btn ${on(HWS.tool,"eraser")}" data-hwt="eraser">지우개</button></div>
-      <div class="seg">${HWWIDN.map((l,i)=>`<button class="btn ${on(HWS.wid,i)}" data-hww="${i}" title="${l}" aria-label="${l}"><i class="hw-dot" style="width:${5+i*3}px;height:${5+i*3}px"></i></button>`).join("")}</div>
-      <div class="seg">${HWCOLN.map((l,i)=>`<button class="btn ${on(HWS.col,i)}" data-hwc="${i}" title="${l}" aria-label="${l}"><i class="hw-dot" style="background:${HWCOL[i]}"></i></button>`).join("")}</div>
-      <button class="btn" data-hwa="undo">실행취소</button><button class="btn" data-hwa="redo">다시 실행</button>
-      <span class="sp"></span><label class="small hw-fg"><input type="checkbox" id="hwFinger" ${HWS.finger?"checked":""}> 손가락으로도 쓰기</label>
-    </div>
+    ${hwToolbar()}
     <div class="hw-pages" id="hwPages">${Array.from({length:n},(_,p)=>`<div class="hw-page" data-p="${p}"><canvas aria-label="${p+1}쪽 손글씨 답안지"></canvas><button class="hw-clr" data-clr="${p}">이 쪽 지우기</button></div>`).join("")}</div>
     <div class="row hw-foot"><button class="btn" data-hwa="add" ${n>=HW_MAXP?"disabled":""}>쪽 추가</button><button class="btn" data-hwa="del" ${n<=1?"disabled":""}>마지막 쪽 삭제</button>
       <span class="sp"></span><span class="small muted">펜슬로 쓰고, 손가락으로 넘깁니다 · 두 손가락 톡: 펜↔지우개 · 최대 ${HW_MAXP}쪽</span></div>
+    <div class="small muted" style="padding:0 10px 8px;line-height:1.5">도식: 「상자·타원·화살표·직선」은 끌어서 그리고(상자·타원은 이어서 글자 입력), 「글자」는 눌러서 입력합니다. 「선택」으로 도형을 누르면 이동·크기 조절이 되고, 선택한 도형을 다시 누르면 글자를 고칠 수 있습니다.</div>
   </div>
   <div class="row"><button class="btn pen" id="revBtn">AI 첨삭 받기 (손글씨)</button><span class="small muted" id="hwSaved">${a.hw&&a.hw.u?"자동 저장됨 "+new Date(a.hw.u).toLocaleString("ko-KR"):"쓰면 자동으로 저장됩니다"}</span></div>
   <div id="revOut"></div>`;
 }
 function hwModeSeg(hw){ return `<div class="seg" role="group" aria-label="답안 입력 방식"><button class="btn ${hw?"":"on"}" data-hwmode="kb">키보드</button><button class="btn ${hw?"on":""}" data-hwmode="hw">펜슬</button></div>`; }
 function hwPageInit(el,id,p,q,n){
-  const cv=el.querySelector("canvas"), k=hwKey(id,p);
-  const draw=()=>hwDraw(cv,k,q,p,n);
-  const size=()=>{ const w=el.clientWidth||800, dpr=Math.min(2,window.devicePixelRatio||1); cv.style.height=Math.round(w*HWH/HWW)+"px"; cv.width=Math.round(w*dpr); cv.height=Math.round(w*HWH/HWW*dpr); draw(); };
+  const cv=el.querySelector("canvas"), k=hwKey(id,p), H=hwH(p);
+  const draw=()=>{ hwDraw(cv,k,q,p,n); hwSelDraw(cv,k); };
+  const size=()=>{ const w=el.clientWidth||800, dpr=Math.min(2,window.devicePixelRatio||1); cv.style.height=Math.round(w*H/HWW)+"px"; cv.width=Math.round(w*dpr); cv.height=Math.round(w*H/HWW*dpr); draw(); };
   el._size=size; el._draw=draw; size();
   cv.style.touchAction=HWS.finger?"none":"pan-x pan-y";
-  let cur=null, er=null;
-  const pos=e=>{ const r=cv.getBoundingClientRect(); return [Math.round((e.clientX-r.left)/r.width*HWW),Math.round((e.clientY-r.top)/r.height*HWH)]; };
+  let cur=null, er=null, mv=null, raf=0;
+  const pos=e=>{ const r=cv.getBoundingClientRect(); return [Math.round((e.clientX-r.left)/r.width*HWW),Math.round((e.clientY-r.top)/r.height*H)]; };
   const ok=e=>e.pointerType==="pen"||e.pointerType==="mouse"||(HWS.finger&&e.pointerType==="touch");
   let sp=0.5;   // 필압을 부드럽게(굵기가 툭툭 튀지 않게)
   const prs=(e,first)=>{ const r=e.pointerType==="pen"&&e.pressure>0?Math.min(1,e.pressure):0.5; sp=first?r:sp*0.6+r*0.4; return Math.round(15*sp); };
   const erase=pt=>{ const st=hwStrokes(k); let ch=false; for(let i=st.length-1;i>=0;i--){ if(hwHit(st[i],pt[0],pt[1],32)){ er.items.push({s:st[i],i}); st.splice(i,1); ch=true; } } if(ch) draw(); };
+  const preview=()=>{ if(raf) return; raf=requestAnimationFrame(()=>{ raf=0; if(!cur) return; draw(); const ctx=cv.getContext("2d"), sc=cv.width/HWW; ctx.setTransform(sc,0,0,sc,0,0); hwStroke(ctx,cur); }); };
+  // 상자·타원·글자 안의 글자 입력창 (아이패드에서는 펜슬 손글씨 입력도 글자로 바뀝니다)
+  const edit=(s,done)=>{
+    const old=el.querySelector(".hw-ed-wrap"); if(old) old.remove();
+    const r=cv.getBoundingClientRect(), er0=el.getBoundingClientRect(), sc=r.width/HWW, bb=hwShapeBB(s), isT=s.k==="text";
+    const x=bb[0], y=bb[1], w=isT?Math.max(360,bb[2]-bb[0]+100):bb[2]-bb[0], h=isT?Math.max(110,bb[3]-bb[1]+30):bb[3]-bb[1];
+    const wrap=document.createElement("div"); wrap.className="hw-ed-wrap";
+    wrap.style.cssText=`position:absolute;left:${Math.max(0,x*sc+(r.left-er0.left))}px;top:${Math.max(0,y*sc+(r.top-er0.top))}px;width:${Math.max(150,w*sc)}px;z-index:6`;
+    const ta=document.createElement("textarea"); ta.className="hw-ed"; ta.value=s.tx||""; ta.placeholder=isT?"글자를 입력":"상자 안에 넣을 글자 (비워도 됩니다)";
+    ta.style.cssText=`width:100%;height:${Math.max(56,h*sc)}px;font-size:${Math.max(14,(HW_FS[s.w]||46)*sc)}px;color:${HWCOL[s.c]};text-align:${isT?"left":"center"}`;
+    const bt=document.createElement("button"); bt.type="button"; bt.className="btn pri hw-edok"; bt.textContent="입력 완료"; bt.style.cssText="margin-top:4px;padding:4px 12px";
+    wrap.append(ta,bt); el.appendChild(wrap); ta.focus(); try{ ta.select(); }catch(e){}
+    let fin=false; const close=ok2=>{ if(fin) return; fin=true; const v=ta.value.replace(/\s+$/,""); wrap.remove(); done(ok2?v:null); };
+    bt.onclick=()=>close(true); ta.addEventListener("keydown",e=>{ if(e.key==="Escape") close(false); else if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)) close(true); });
+    el._edClose=()=>close(true);
+  };
+  const setText=(s,v)=>{ if(v===null) return; const o=s.tx||""; if(v===o) return; HWS.undo.push({k,t:"mod",s,b:{tx:o},a:{tx:v}}); HWS.redo=[]; s.tx=v; draw(); hwDirty(id,p); };
+  el._edit=s=>edit(s,v=>setText(s,v));
   cv.addEventListener("pointerdown",e=>{
     if(!ok(e)||(e.pointerType==="mouse"&&e.button!==0)) return;
+    if(el._edClose) el._edClose();
     e.preventDefault(); try{ cv.setPointerCapture(e.pointerId); }catch(x){}
     HWS.drawing=true;
     if(HWS.tool==="eraser"||(e.buttons&32)){ er={k,t:"del",items:[]}; erase(pos(e)); return; }
-    if(JSON.stringify((HW[k]&&HW[k].s)||[]).length>HW_LIM){ toast("이 쪽이 가득 찼습니다. 다음 쪽에 이어 쓰세요"); HWS.drawing=false; return; }
-    const [x,y]=pos(e); cur={c:HWS.col,w:HWS.wid,pts:[[x,y,prs(e,true)]]};
+    if(JSON.stringify((HW[k]&&HW[k].s)||[]).length>HW_LIM){ toast("이 쪽이 가득 찼습니다. "+(p>=DGP?"도식을 줄이거나 지운 뒤 다시 그리세요":"다음 쪽에 이어 쓰세요")); HWS.drawing=false; return; }
+    const [x,y]=pos(e), T=HWS.tool;
+    if(T==="sel"){
+      const sl=HWS.sel&&HWS.sel.k===k?HWS.sel.s:null; let hi=-1;
+      if(sl) hwHandles(sl).forEach((h,i)=>{ if(hi<0&&Math.hypot(h[0]-x,h[1]-y)<46) hi=i; });
+      const tgt=(sl&&hi>=0)?sl:hwPick(k,[x,y]);
+      if(!tgt){ if(HWS.sel){ HWS.sel=null; hwRedrawAll(); } HWS.drawing=false; return; }
+      const was=!!(HWS.sel&&HWS.sel.s===tgt); HWS.sel={k,s:tgt};
+      mv={s:tgt,hi,start:[x,y],pts0:tgt.pts.map(q2=>q2.slice()),bb0:hwShapeBB(tgt),moved:false,was}; hwRedrawAll(); return; }
+    if(T==="text"){ const s={c:HWS.col,w:HWS.wid,k:"text",tx:"",pts:[[x,y,8],[x,y,8]]}; HWS.drawing=false;
+      edit(s,v=>{ if(!v) return; s.tx=v; hwStrokes(k).push(s); HWS.undo.push({k,t:"add",items:[{s}]}); HWS.redo=[]; draw(); hwDirty(id,p); }); return; }
+    if(T==="box"||T==="ell"||T==="arrow"||T==="line"){ cur={c:HWS.col,w:HWS.wid,k:T,tx:"",pts:[[x,y,8],[x,y,8]]}; return; }
+    cur={c:HWS.col,w:HWS.wid,pts:[[x,y,prs(e,true)]]};
   });
   cv.addEventListener("pointermove",e=>{
-    if(!cur&&!er) return; e.preventDefault();
+    if(!cur&&!er&&!mv) return; e.preventDefault();
+    if(mv){ const pt=pos(e), dx=pt[0]-mv.start[0], dy=pt[1]-mv.start[1]; if(!mv.moved&&Math.hypot(dx,dy)<10) return; mv.moved=true; const s=mv.s;
+      if(mv.hi>=0&&s.k!=="text"){
+        if(s.k==="arrow"||s.k==="line"){ s.pts=mv.pts0.map(q2=>q2.slice()); s.pts[mv.hi]=[Math.max(0,Math.min(HWW,pt[0])),Math.max(0,Math.min(H,pt[1])),8]; }
+        else { let [x0,y0,x1,y1]=mv.bb0; const i=mv.hi; if(i%2===0) x0=pt[0]; else x1=pt[0]; if(i<2) y0=pt[1]; else y1=pt[1];
+          s.pts=[[Math.min(x0,x1),Math.min(y0,y1),8],[Math.max(x0,x1),Math.max(y0,y1),8]]; }
+      } else { const b=mv.bb0, ddx=Math.max(-b[0],Math.min(HWW-b[2],dx)), ddy=Math.max(-b[1],Math.min(H-b[3],dy)); s.pts=mv.pts0.map(q2=>[Math.round(q2[0]+ddx),Math.round(q2[1]+ddy),q2[2]]); }
+      draw(); return; }
+    if(cur&&cur.k){ const pt=pos(e); cur.pts[1]=[pt[0],pt[1],8]; preview(); return; }
     const evs=(e.getCoalescedEvents&&e.getCoalescedEvents())||[]; for(const ev of (evs.length?evs:[e])){
       const pt=pos(ev); if(er){ erase(pt); continue; }
       const l=cur.pts[cur.pts.length-1]; if(Math.hypot(pt[0]-l[0],pt[1]-l[1])<2.5) continue;
@@ -1293,10 +1405,18 @@ function hwPageInit(el,id,p,q,n){
   });
   const end=()=>{
     if(er){ if(er.items.length){ HWS.undo.push(er); HWS.redo=[]; hwDirty(id,p); } er=null; }
+    if(mv){ const m=mv; mv=null;
+      if(m.moved){ HWS.undo.push({k,t:"mod",s:m.s,b:{pts:m.pts0},a:{pts:m.s.pts.map(q2=>q2.slice())}}); HWS.redo=[]; hwDirty(id,p); }
+      else if(m.was&&m.s.k!=="line"&&m.s.k!=="arrow") el._edit(m.s); }
+    if(cur&&cur.k){ const s=cur, a0=s.pts[0], b0=s.pts[1]; cur=null; if(raf){ cancelAnimationFrame(raf); raf=0; }
+      if(Math.hypot(b0[0]-a0[0],b0[1]-a0[1])<28){ draw(); }
+      else { if(s.k==="box"||s.k==="ell"){ const bb=hwShapeBB(s); s.pts=[[bb[0],bb[1],8],[bb[2],bb[3],8]]; }
+        hwStrokes(k).push(s); HWS.undo.push({k,t:"add",items:[{s}]}); HWS.redo=[]; draw(); hwDirty(id,p);
+        if(s.k==="box"||s.k==="ell") edit(s,v=>setText(s,v)); } }
     if(cur){ hwSegEnd(cv,cur); delete cur._m; hwStrokes(k).push(cur); HWS.undo.push({k,t:"add",items:[{s:cur}]}); HWS.redo=[]; cur=null; hwDirty(id,p); }
     HWS.drawing=false; HWS.last=Date.now();
   };
-  cv.addEventListener("pointerup",end); cv.addEventListener("pointercancel",end); cv.addEventListener("lostpointercapture",()=>{ if(cur||er) end(); });
+  cv.addEventListener("pointerup",end); cv.addEventListener("pointercancel",end); cv.addEventListener("lostpointercapture",()=>{ if(cur||er||mv) end(); });
   const tch=e=>{ if(HWS.finger||[...e.touches].some(t=>t.touchType==="stylus")) e.preventDefault(); };   // 펜슬로는 화면이 밀리지 않게
   cv.addEventListener("touchstart",tch,{passive:false}); cv.addEventListener("touchmove",tch,{passive:false});
   // 두 손가락으로 톡 치면 펜 ↔ 지우개 전환 (웹에서는 펜슬 더블탭을 받을 수 없어 대신 제공)
@@ -1305,24 +1425,28 @@ function hwPageInit(el,id,p,q,n){
   cv.addEventListener("touchmove",e=>{ if(tt&&[...e.touches].some((t,i)=>tt.p[i]&&Math.hypot(t.clientX-tt.p[i][0],t.clientY-tt.p[i][1])>12)) tt=null; },{passive:true});
   cv.addEventListener("touchend",e=>{ if(tt && e.touches.length===0 && Date.now()-tt.t<350){ hwToggleTool(); } tt=null; },{passive:true});
 }
-function hwSetTool(t){ HWS.tool=t; document.querySelectorAll("[data-hwt]").forEach(b=>b.classList.toggle("on",b.dataset.hwt===t)); }
+function hwSetTool(t){ HWS.tool=t; document.querySelectorAll("[data-hwt]").forEach(b=>b.classList.toggle("on",b.dataset.hwt===t)); if(t!=="sel"&&HWS.sel){ HWS.sel=null; hwRedrawAll(); } }
 function hwToggleTool(){ hwSetTool(HWS.tool==="eraser"?"pen":"eraser"); toast(HWS.tool==="eraser"?"지우개":"펜"); }
-function hwMount(id,q){
+function hwMount(id,q,dgOnly){
   if(HWS.qid!==id){ HWS.undo=[]; HWS.redo=[]; HWS.qid=id; }
   const n=hwPages(id);
   document.querySelectorAll(".hw-page").forEach(el=>hwPageInit(el,id,+el.dataset.p,q,n));
   const setOn=(sel,attr,v)=>document.querySelectorAll(sel).forEach(b=>b.classList.toggle("on",b.dataset[attr]===String(v)));
   document.querySelectorAll("[data-hwt]").forEach(b=>b.onclick=()=>hwSetTool(b.dataset.hwt));
-  document.querySelectorAll("[data-hww]").forEach(b=>b.onclick=()=>{ HWS.wid=+b.dataset.hww; HWS.tool="pen"; setOn("[data-hww]","hww",HWS.wid); setOn("[data-hwt]","hwt","pen"); });
-  document.querySelectorAll("[data-hwc]").forEach(b=>b.onclick=()=>{ HWS.col=+b.dataset.hwc; HWS.tool="pen"; setOn("[data-hwc]","hwc",HWS.col); setOn("[data-hwt]","hwt","pen"); });
+  document.querySelectorAll("[data-hww]").forEach(b=>b.onclick=()=>{ HWS.wid=+b.dataset.hww; if(HWS.tool==="eraser") hwSetTool("pen"); setOn("[data-hww]","hww",HWS.wid); hwRestyle(id,"w",HWS.wid); });
+  document.querySelectorAll("[data-hwc]").forEach(b=>b.onclick=()=>{ HWS.col=+b.dataset.hwc; if(HWS.tool==="eraser") hwSetTool("pen"); setOn("[data-hwc]","hwc",HWS.col); hwRestyle(id,"c",HWS.col); });
   $("#hwFinger").onchange=e=>{ HWS.finger=e.target.checked; localStorage.setItem("qe-hw-finger",HWS.finger?"1":"0"); document.querySelectorAll(".hw-page canvas").forEach(c=>c.style.touchAction=HWS.finger?"none":"pan-x pan-y"); };
   document.querySelectorAll("[data-clr]").forEach(b=>b.onclick=()=>{ const p=+b.dataset.clr, k=hwKey(id,p), st=hwStrokes(k); if(!st.length) return;
     const op={k,t:"del",items:[]}; for(let i=st.length-1;i>=0;i--) op.items.push({s:st[i],i}); st.length=0; HWS.undo.push(op); HWS.redo=[];
-    const el=document.querySelector(`.hw-page[data-p="${p}"]`); el._draw(); hwDirty(id,p); toast((p+1)+"쪽을 지웠습니다. 실행취소로 되돌릴 수 있습니다"); });
+    const el=document.querySelector(`.hw-page[data-p="${p}"]`); el._draw(); hwDirty(id,p); toast((p>=DGP?"도식":(p+1)+"쪽")+"을 지웠습니다. 실행취소로 되돌릴 수 있습니다"); });
   document.querySelectorAll("[data-hwa]").forEach(b=>b.onclick=async()=>{
     const a=b.dataset.hwa;
     if(a==="undo"){ const op=HWS.undo.pop(); if(op){ hwApply(op,true); HWS.redo.push(op); } return; }
     if(a==="redo"){ const op=HWS.redo.pop(); if(op){ hwApply(op,false); HWS.undo.push(op); } return; }
+    if(a==="seldel"||a==="seledit"){ const sl=HWS.sel; if(!sl||!hwStrokes(sl.k).includes(sl.s)){ toast("먼저 「선택」 도구로 도형이나 글자를 눌러 선택하세요"); return; }
+      const i2=sl.k.lastIndexOf("_"), p2=+sl.k.slice(i2+1), el=document.querySelector(`.hw-page[data-p="${p2}"]`); if(!el) return;
+      if(a==="seledit"){ if(sl.s.k==="line"||sl.s.k==="arrow"){ toast("직선·화살표에는 글자가 없습니다"); return; } el._edit(sl.s); return; }
+      const st=hwStrokes(sl.k), ix=st.indexOf(sl.s); st.splice(ix,1); HWS.undo.push({k:sl.k,t:"del",items:[{s:sl.s,i:ix}]}); HWS.redo=[]; HWS.sel=null; el._draw(); hwDirty(id,p2); return; }
     hwFlush(); const ans=S.answers[id]||(S.answers[id]={}), n0=hwPages(id);
     if(a==="add"&&n0<HW_MAXP){ ans.hw=Object.assign({},ans.hw,{n:n0+1}); saveAnswer(id); render(); setTimeout(()=>{ const pg=document.querySelector(`.hw-page[data-p="${n0}"]`); if(pg) pg.scrollIntoView({behavior:"smooth",block:"start"}); },50); }
     if(a==="del"&&n0>1){ const k=hwKey(id,n0-1);
@@ -1331,9 +1455,11 @@ function hwMount(id,q){
       if(Cloud.db) Cloud.db.doc(Cloud.base+"/h_"+k).delete().catch(()=>{});
       ans.hw=Object.assign({},ans.hw,{n:n0-1}); ans.hw.k=hwCount(id); saveAnswer(id); render(); }
   });
-  bindTimer(q);
-  $("#revBtn").onclick=()=>doReview(id);
+  if(!dgOnly){ bindTimer(q); $("#revBtn").onclick=()=>doReview(id); }
 }
+function hwRestyle(id,f,v){   // 선택한 도형이 있으면 색·굵기(글자 크기)를 바로 바꿈
+  const sl=HWS.sel; if(!sl||!hwStrokes(sl.k).includes(sl.s)||sl.s[f]===v) return; sl.s[f]=v; hwRedrawAll();
+  const i=sl.k.lastIndexOf("_"); hwDirty(id,+sl.k.slice(i+1)); }
 let hwRsz=null; window.addEventListener("resize",()=>{ clearTimeout(hwRsz); hwRsz=setTimeout(()=>document.querySelectorAll(".hw-page").forEach(el=>el._size&&el._size()),150); });
 /* 첨부한 손글씨 사진 보관·표시 (문서 h_<문항>_ph) */
 function phCompress(file){ return new Promise((res,rej)=>{ const u=URL.createObjectURL(file), im=new Image();
@@ -1354,6 +1480,7 @@ async function hwImages(id){
     out.push(cvBlob(cv)); }
   return out;
 }
+function dgBlob(id){ const cv=document.createElement("canvas"); cv.width=1400; cv.height=Math.round(1400*HWDH/HWW); hwDraw(cv,hwKey(id,DGP),Q[id],DGP,1); const b=cvBlob(cv); HWCV.delete(b); return b; }
 async function hwMerge(blobs){
   try{ const bms=blobs.map(b=>HWCV.get(b)); if(bms.some(x=>!x)) return null; const cols=Math.min(2,bms.length), rows=Math.ceil(bms.length/cols);
     const cv=document.createElement("canvas"); cv.width=1000*cols; cv.height=1414*rows; const ctx=cv.getContext("2d"); ctx.fillStyle="#fff"; ctx.fillRect(0,0,cv.width,cv.height);
@@ -1388,6 +1515,8 @@ async function doReview0(id){
   const q=Q[id], ta=$("#ans"), hwm=!ta&&!!$("#hwPages"), text=ta?ta.value:"", b0=sdCount(id);
   const hwImgs=hwm? await hwImages(id) : [];
   const img=hwm? null : ui.img;
+  if(!hwm) hwFlush();
+  const dg=(!hwm&&hwStrokes(hwKey(id,DGP)).length)? dgBlob(id) : null;
   if(hwm && !hwImgs.length){ toast("답안지에 펜슬로 먼저 써 주세요"); return; }
   if(!hwm && !text.trim() && !img){ toast("답안을 쓰거나 손글씨 사진을 첨부하세요"); return; }
   if(text.trim()) doSave(id,text,false);
@@ -1396,7 +1525,8 @@ async function doReview0(id){
   const sample=await getSample();
   if(!sample){ out.innerHTML=`<div class="redbox" style="margin-top:12px">AI 첨삭은 claude.ai에서 이 페이지를 열었을 때 쓸 수 있습니다. 답안은 저장되었습니다.</div>`; btn.disabled=false; return; }
   let att;
-  try{ att=await withQImage(sample,id,hwm?hwImgs:img); }catch(e){ att={images:null,note:""}; }
+  try{ att=await withQImage(sample,id,hwm?hwImgs:[dg,img].filter(Boolean)); }catch(e){ att={images:null,note:""}; }
+  if(dg && att.images && att.images.includes(dg)) att.note+="\n(문제지 원문 바로 다음 이미지는 수험생이 답안 옆에 직접 그린 도식(글자상자·화살표)입니다. 도식의 구성·정확성·표현도 채점에 포함해 평가하세요.)";
   if(hwm && !att.images){ out.innerHTML=`<div class="redbox" style="margin-top:12px">이 환경에서는 손글씨 첨삭을 쓸 수 없습니다.</div>`; btn.disabled=false; return; }
   if(img && !(att.images && att.images.includes(img))){ out.innerHTML=`<div class="redbox" style="margin-top:12px">이 환경에서는 사진 첨삭을 쓸 수 없습니다. 답안을 입력해 주세요.</div>`; btn.disabled=false; return; }
   const prompt=`당신은 한국산업인력공단 품질관리기술사 필기시험 채점위원이자 수험 지도 전문가입니다. 아래 수험생 답안을 기술사 채점 기준(정확성, 핵심 키워드, 논리 구성, 도표·그림 활용, 실무 적용·기술사 견해, 분량)에 따라 첨삭하세요.${att.note}${img?"\n(마지막 첨부 이미지는 수험생이 손으로 쓴 답안 사진입니다.)":""}${hwm?"\n(문제지 원문 다음의 첨부 이미지는 수험생이 답안지에 펜슬로 직접 쓴 손글씨 답안 "+hwImgs.length+"쪽입니다. 여러 쪽이 한 이미지에 나란히 있을 수 있습니다. 손글씨와 그림·도표를 읽고 첨삭하세요.)":""}
