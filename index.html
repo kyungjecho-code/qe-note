@@ -283,8 +283,11 @@ table.kbt input{width:100%;box-sizing:border-box;border:0;background:transparent
 table.kbt input:focus{background:rgba(120,160,255,.14)}
 table.kbt tr.kbt-h td{background:var(--sheet2)}
 table.kbt tr.kbt-h input{font-weight:700;text-align:center}
-.hw-ed{display:block;border:2px solid #2b7de9;border-radius:6px;background:rgba(255,255,255,.97);padding:4px 6px;resize:none;line-height:1.3;box-shadow:0 2px 8px rgba(0,0,0,.25)}
-.hw-ed-wrap{display:flex;flex-direction:column;align-items:flex-start}
+.hw-ed{display:block;box-sizing:border-box;border:2px dashed #2b7de9;border-radius:4px;background:rgba(255,255,255,.6);padding:0 4px;resize:none;line-height:1.3;overflow:auto;word-break:break-all;font-family:sans-serif;outline:none}
+.hw-sel2{flex-basis:100%;display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding-top:6px;border-top:1px dashed var(--line)}
+.hw-sel2[hidden]{display:none}
+.hw-sel2 .btn{padding:5px 9px}
+.hw-ed-wrap{display:block}
 .dg-box .hw-tools{position:static}
 .hw-clr{position:absolute;bottom:8px;right:8px;font-size:12px;padding:3px 8px;border:1px solid #d5dce5;border-radius:5px;background:rgba(255,255,255,.9);color:#5d6878;cursor:pointer}
 .hw-foot{padding:8px 10px;border-top:1px solid var(--line)}
@@ -1318,7 +1321,7 @@ function hwSegDraw(cv,s){
 const _mc=document.createElement("canvas").getContext("2d");
 function hwWrap(ctx,text,maxW){ const out=[]; for(const para of String(text).split("\n")){ let ln=""; for(const ch of para){ if(ln&&ctx.measureText(ln+ch).width>maxW){ out.push(ln); ln=ch; } else ln+=ch; } out.push(ln); } return out; }
 function hwTextLayout(ctx,s,maxW,maxH){ let fs=HW_FS[s.w]||46, lines; for(;;){ ctx.font=fs+"px sans-serif"; lines=hwWrap(ctx,s.tx||"",maxW); if(lines.length*fs*1.3<=maxH||fs<=22) break; fs-=2; } return {fs,lines}; }
-function hwShText(ctx,s,x,y,w,h){ if(!s.tx) return; const L=hwTextLayout(ctx,s,Math.max(10,w-28),Math.max(10,h-28)), lh=L.fs*1.3; ctx.font=L.fs+"px sans-serif"; ctx.textBaseline="middle"; ctx.textAlign="center";
+function hwShText(ctx,s,x,y,w,h){ if(!s.tx||s._ed) return; const L=hwTextLayout(ctx,s,Math.max(10,w-28),Math.max(10,h-28)), lh=L.fs*1.3; ctx.font=L.fs+"px sans-serif"; ctx.textBaseline="middle"; ctx.textAlign="center";
   const y0=y+h/2-(L.lines.length-1)*lh/2; L.lines.forEach((t,i)=>ctx.fillText(t,x+w/2,y0+i*lh)); ctx.textAlign="left"; }
 function hwTextSize(s){ const fs=HW_FS[s.w]||46; _mc.font=fs+"px sans-serif"; const ls=String(s.tx||"").split("\n"); return [Math.max(40,...ls.map(t=>_mc.measureText(t).width)),Math.max(1,ls.length)*fs*1.3]; }
 function hwShapeBB(s){ const a=s.pts[0], b=s.pts[1]||a;
@@ -1334,7 +1337,7 @@ function hwShape(ctx,s){
     const L=Math.hypot(b[0]-a[0],b[1]-a[1]);
     if(s.k==="arrow"&&L>1){ const t=Math.atan2(b[1]-a[1],b[0]-a[0]), hs=Math.min(46,L*0.5)+HWWID[s.w]*1.6;
       ctx.beginPath(); ctx.moveTo(b[0],b[1]); ctx.lineTo(b[0]-hs*Math.cos(t-0.42),b[1]-hs*Math.sin(t-0.42)); ctx.lineTo(b[0]-hs*Math.cos(t+0.42),b[1]-hs*Math.sin(t+0.42)); ctx.closePath(); ctx.fill(); } }
-  else if(s.k==="text"&&s.tx){ const fs=HW_FS[s.w]||46; ctx.font=fs+"px sans-serif"; ctx.textBaseline="top"; ctx.textAlign="left"; String(s.tx).split("\n").forEach((t,i)=>ctx.fillText(t,a[0],a[1]+i*fs*1.3)); }
+  else if(s.k==="text"&&s.tx&&!s._ed){ const fs=HW_FS[s.w]||46; ctx.font=fs+"px sans-serif"; ctx.textBaseline="top"; ctx.textAlign="left"; String(s.tx).split("\n").forEach((t,i)=>ctx.fillText(t,a[0],a[1]+i*fs*1.3)); }
 }
 function hwSegDist(a,b,x,y){ const dx=b[0]-a[0], dy=b[1]-a[1], L=dx*dx+dy*dy; if(!L) return Math.hypot(x-a[0],y-a[1]); const t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/L)); return Math.hypot(a[0]+t*dx-x,a[1]+t*dy-y); }
 function hwShapeHit(s,x,y,r,inside){
@@ -1350,12 +1353,53 @@ function hwShapeHit(s,x,y,r,inside){
 function hwPick(k,pt){ let best=null,bs=1e18; for(const s of hwStrokes(k)){ if(!s.k||!hwShapeHit(s,pt[0],pt[1],26,true)) continue;
   const bb=hwShapeBB(s), sc=(s.k==="line"||s.k==="arrow")?0:(s.k==="text"?1:2+(bb[2]-bb[0])*(bb[3]-bb[1])/1e7); if(sc<=bs){ bs=sc; best=s; } } return best; }
 function hwHandles(s){ if(s.k==="text") return []; if(s.k==="arrow"||s.k==="line") return [s.pts[0],s.pts[1]]; const b=hwShapeBB(s); return [[b[0],b[1]],[b[2],b[1]],[b[0],b[3]],[b[2],b[3]]]; }
+function hwSels(){ const sl=HWS.sel; if(!sl) return []; const st=hwStrokes(sl.k); return (sl.set&&sl.set.length?sl.set:[sl.s]).filter(x=>st.includes(x)); }
+function hwSetSel(k,list){ HWS.sel=list.length?{k,s:list[list.length-1],set:list.slice()}:null; }
+function hwUnion(list){ let a=1e9,b=1e9,c=-1e9,d=-1e9; for(const s of list){ const bb=hwShapeBB(s); a=Math.min(a,bb[0]); b=Math.min(b,bb[1]); c=Math.max(c,bb[2]); d=Math.max(d,bb[3]); } return [a,b,c,d]; }
+const hwPageOf=k=>{ const i=k.lastIndexOf("_"); return {id:k.slice(0,i),p:+k.slice(i+1)}; };
+const hwPageEl=p=>document.querySelector(`.hw-page[data-p="${p}"]`);
 function hwSelDraw(cv,k){
-  const sl=HWS.sel; if(!sl||sl.k!==k) return; if(!hwStrokes(k).includes(sl.s)){ HWS.sel=null; return; }
-  const ctx=cv.getContext("2d"), sc=cv.width/HWW, b=hwShapeBB(sl.s); ctx.save(); ctx.setTransform(sc,0,0,sc,0,0); ctx.setLineDash([10,8]); ctx.lineWidth=2.5; ctx.strokeStyle="#2b7de9";
-  ctx.strokeRect(b[0]-10,b[1]-10,b[2]-b[0]+20,b[3]-b[1]+20); ctx.setLineDash([]); ctx.fillStyle="#fff";
-  for(const h of hwHandles(sl.s)){ ctx.beginPath(); ctx.arc(h[0],h[1],14,0,Math.PI*2); ctx.fill(); ctx.stroke(); } ctx.restore();
+  const sl=HWS.sel; if(!sl||sl.k!==k) return; const list=hwSels(); if(!list.length){ HWS.sel=null; return; }
+  const ctx=cv.getContext("2d"), sc=cv.width/HWW; ctx.save(); ctx.setTransform(sc,0,0,sc,0,0); ctx.setLineDash([10,8]); ctx.lineWidth=2.5; ctx.strokeStyle="#2b7de9";
+  const box=b=>ctx.strokeRect(b[0]-10,b[1]-10,b[2]-b[0]+20,b[3]-b[1]+20);
+  if(list.length===1){ box(hwShapeBB(list[0])); ctx.setLineDash([]); ctx.fillStyle="#fff"; for(const h of hwHandles(list[0])){ ctx.beginPath(); ctx.arc(h[0],h[1],14,0,Math.PI*2); ctx.fill(); ctx.stroke(); } }
+  else { ctx.lineWidth=1.5; list.forEach(s=>box(hwShapeBB(s))); ctx.lineWidth=2.5; box(hwUnion(list)); }
+  ctx.restore();
 }
+/* 선택 도형 다루기: 복사·붙여넣기·복제·정렬·순서·삭제·이동(방향키) */
+function hwSelUI(){ const row=document.getElementById("hwSel2"); if(!row) return; const n=hwSels().length, sig=HWS.tool+"|"+n+"|"+(HWS.clip?1:0); if(row._sig===sig) return; row._sig=sig;
+  row.hidden=!(HWS.tool==="sel"||n); row.querySelectorAll("[data-n]").forEach(b=>{ b.disabled=n<+b.dataset.n; }); const pb=row.querySelector('[data-hwa="paste"]'); if(pb) pb.disabled=!HWS.clip; }
+function hwRepaint(k){ const {id,p}=hwPageOf(k), el=hwPageEl(p); if(el&&el._draw) el._draw(); hwDirty(id,p); }
+function hwTargetK(){ let k=HWS.sel&&HWS.sel.k; if(!k&&HWS.actK&&hwPageEl(hwPageOf(HWS.actK).p)) k=HWS.actK; if(!k){ const el=document.querySelector(".hw-page"); if(el&&HWS.qid) k=hwKey(HWS.qid,+el.dataset.p); } return k; }
+function hwCopy(quiet){ const list=hwSels(); if(!list.length){ toast("먼저 「선택」 도구로 복사할 도형을 누르세요"); return false; }
+  HWS.clip={list:list.map(s=>({c:s.c,w:s.w,k:s.k,tx:s.tx||"",pts:s.pts.map(q=>q.slice())})),n:0}; const r=document.getElementById("hwSel2"); if(r) r._sig=null; hwSelUI(); if(!quiet) toast(list.length+"개를 복사했습니다. 「붙여넣기」를 누르세요"); return true; }
+function hwPaste(){ const c=HWS.clip; if(!c){ toast("먼저 도형을 복사하세요"); return; } const k=hwTargetK(); if(!k||!hwPageEl(hwPageOf(k).p)){ toast("붙여넣을 도식 칸을 먼저 누르세요"); return; }
+  const p=hwPageOf(k).p, H=hwH(p); c.n++; const off=40*c.n;
+  const sh=c.list.map(o=>({c:o.c,w:o.w,k:o.k,tx:o.tx,pts:o.pts.map(q=>[q[0]+off,q[1]+off,q[2]])}));
+  const u=hwUnion(sh), dx=Math.min(0,HWW-u[2]), dy=Math.min(0,H-u[3]); if(dx||dy) sh.forEach(s=>{ s.pts=s.pts.map(q=>[q[0]+dx,q[1]+dy,q[2]]); });
+  const st=hwStrokes(k); sh.forEach(s=>st.push(s)); HWS.undo.push({k,t:"add",items:sh.map(s=>({s}))}); HWS.redo=[];
+  hwSetTool("sel"); hwSetSel(k,sh); hwRedrawAll(); hwRepaint(k); }
+function hwOpMods(k,list,fn){ const ops=[]; for(const s of list){ const na=fn(s); if(!na) continue; ops.push({s,b:{pts:s.pts.map(q=>q.slice())},a:{pts:na.map(q=>q.slice())}}); s.pts=na; }
+  if(ops.length){ HWS.undo.push({k,t:"mods",list:ops}); HWS.redo=[]; hwRepaint(k); } }
+function hwMoveSel(dx,dy){ const list=hwSels(); if(!list.length) return; const k=HWS.sel.k, u=hwUnion(list); dx=Math.max(-u[0],Math.min(HWW-u[2],dx)); dy=Math.max(-u[1],Math.min(hwH(hwPageOf(k).p)-u[3],dy)); if(!dx&&!dy) return;
+  hwOpMods(k,list,s=>s.pts.map(q=>[q[0]+dx,q[1]+dy,q[2]])); }
+function hwAlign(m){ const list=hwSels(); if(list.length<2){ toast("정렬은 도형을 2개 이상 선택했을 때 할 수 있습니다"); return; } const k=HWS.sel.k, u=hwUnion(list);
+  hwOpMods(k,list,s=>{ const b=hwShapeBB(s); let dx=0,dy=0; if(m==="l") dx=u[0]-b[0]; if(m==="r") dx=u[2]-b[2]; if(m==="c") dx=(u[0]+u[2])/2-(b[0]+b[2])/2; if(m==="t") dy=u[1]-b[1]; if(m==="b") dy=u[3]-b[3]; if(m==="m") dy=(u[1]+u[3])/2-(b[1]+b[3])/2;
+    dx=Math.round(dx); dy=Math.round(dy); return (dx||dy)?s.pts.map(q=>[q[0]+dx,q[1]+dy,q[2]]):null; }); }
+function hwOrder(front){ const list=hwSels(); if(!list.length) return; const k=HWS.sel.k, st=hwStrokes(k), b=st.slice(), rest=st.filter(s=>!list.includes(s)), sel=st.filter(s=>list.includes(s)), a=front?[...rest,...sel]:[...sel,...rest];
+  if(a.every((s,i)=>s===b[i])) return; st.splice(0,st.length,...a); HWS.undo.push({k,t:"ord",b,a:a.slice()}); HWS.redo=[]; hwRepaint(k); }
+function hwDel(){ const list=hwSels(); if(!list.length){ toast("먼저 「선택」 도구로 도형이나 글자를 눌러 선택하세요"); return; }
+  const k=HWS.sel.k, st=hwStrokes(k), items=list.map(s=>({s,i:st.indexOf(s)})).sort((x,y)=>y.i-x.i); items.forEach(it=>st.splice(it.i,1)); HWS.undo.push({k,t:"del",items}); HWS.redo=[]; HWS.sel=null; hwRepaint(k); }
+function hwSelAll(){ const k=hwTargetK(); if(!k) return; const list=hwStrokes(k).filter(s=>s.k); if(!list.length){ toast("선택할 도형이 없습니다"); return; } hwSetTool("sel"); hwSetSel(k,list); hwRedrawAll(); }
+function hwEditSel(){ const l=hwSels(); if(!l.length){ toast("먼저 「선택」 도구로 도형이나 글자를 눌러 선택하세요"); return; } if(l.length>1){ toast("글자 수정은 도형을 하나만 선택했을 때 할 수 있습니다"); return; }
+  if(l[0].k==="line"||l[0].k==="arrow"){ toast("직선·화살표에는 글자가 없습니다"); return; } const el=hwPageEl(hwPageOf(HWS.sel.k).p); if(el&&el._edit) el._edit(l[0]); }
+if(!window._hwKeys){ window._hwKeys=1; document.addEventListener("keydown",e=>{
+  if(!document.querySelector(".hw-page")) return; const tg=e.target; if(tg&&tg.closest&&tg.closest("input,textarea,select,[contenteditable]")) return;
+  const m=e.ctrlKey||e.metaKey, key=String(e.key).toLowerCase(), n=hwSels().length, go=fn=>{ e.preventDefault(); fn(); };
+  if(m&&key==="c"&&n) go(()=>hwCopy()); else if(m&&key==="v"&&HWS.clip&&HWS.actK) go(hwPaste); else if(m&&key==="d"&&n) go(()=>{ if(hwCopy(true)) hwPaste(); });
+  else if(m&&key==="a"&&HWS.actK) go(hwSelAll); else if(m&&key==="z"&&HWS.actK) go(()=>{ const b=document.querySelector('[data-hwa="undo"]'); if(b) b.click(); }); else if(m&&key==="y"&&HWS.actK) go(()=>{ const b=document.querySelector('[data-hwa="redo"]'); if(b) b.click(); });
+  else if(n&&(key==="delete"||key==="backspace")) go(hwDel); else if(n&&key==="enter"&&n===1) go(hwEditSel); else if(n&&key==="escape"){ HWS.sel=null; hwRedrawAll(); }
+  else if(n&&key.startsWith("arrow")){ const d=e.shiftKey?40:10; go(()=>hwMoveSel(key==="arrowleft"?-d:key==="arrowright"?d:0,key==="arrowup"?-d:key==="arrowdown"?d:0)); } }); }
 function hwRedrawAll(){ document.querySelectorAll(".hw-page").forEach(el=>el._draw&&el._draw()); }
 function hwHit(s,x,y,r){
   if(s.k) return hwShapeHit(s,x,y,r,false);
@@ -1390,7 +1434,9 @@ window.addEventListener("pagehide",hwFlush);
 function hwApply(op,undo){
   const st=hwStrokes(op.k);
   if(op.t==="mod"){ const v=undo?op.b:op.a; if(v.pts) op.s.pts=v.pts.map(q=>q.slice()); if(v.tx!==undefined) op.s.tx=v.tx; }
-  else if(op.t==="add"){ if(undo){ const i=st.indexOf(op.items[0].s); if(i>=0) st.splice(i,1); } else st.push(op.items[0].s); }
+  else if(op.t==="mods"){ for(const m of op.list){ const v=undo?m.b:m.a; m.s.pts=v.pts.map(q=>q.slice()); } }
+  else if(op.t==="ord"){ st.splice(0,st.length,...(undo?op.b:op.a)); }
+  else if(op.t==="add"){ if(undo){ for(const it of op.items){ const i=st.indexOf(it.s); if(i>=0) st.splice(i,1); } } else for(const it of op.items) st.push(it.s); }
   else if(undo){ for(let j=op.items.length-1;j>=0;j--) st.splice(Math.min(op.items[j].i,st.length),0,op.items[j].s); }
   else { for(const it of op.items){ const i=st.indexOf(it.s); if(i>=0) st.splice(i,1); } }
   const i=op.k.lastIndexOf("_"), id=op.k.slice(0,i), p=+op.k.slice(i+1);
@@ -1406,8 +1452,14 @@ function hwToolbar(){
       <div class="seg">${HWWIDN.map((l,i)=>`<button class="btn ${on(HWS.wid,i)}" data-hww="${i}" title="${l} (글자 크기도 바뀝니다)" aria-label="${l}"><i class="hw-dot" style="width:${5+i*3}px;height:${5+i*3}px"></i></button>`).join("")}</div>
       <div class="seg">${HWCOLN.map((l,i)=>`<button class="btn ${on(HWS.col,i)}" data-hwc="${i}" title="${l}" aria-label="${l}"><i class="hw-dot" style="background:${HWCOL[i]}"></i></button>`).join("")}</div>
       <button class="btn" data-hwa="undo">실행취소</button><button class="btn" data-hwa="redo">다시 실행</button>
-      <button class="btn" data-hwa="seledit" title="선택한 상자·타원·글자의 내용을 고칩니다">글자 수정</button><button class="btn" data-hwa="seldel" title="선택한 도형을 지웁니다">선택 삭제</button>
       <span class="sp"></span><label class="small hw-fg"><input type="checkbox" id="hwFinger" ${HWS.finger?"checked":""}> 손가락으로도 쓰기</label>
+      <div class="hw-sel2" id="hwSel2" hidden>
+        <button class="btn" data-hwa="copy" data-n="1" title="Ctrl+C">복사</button><button class="btn" data-hwa="paste" title="Ctrl+V">붙여넣기</button><button class="btn" data-hwa="dup" data-n="1" title="Ctrl+D">복제</button><button class="btn" data-hwa="selall" title="Ctrl+A">전체 선택</button>
+        <button class="btn" data-hwa="seledit" data-n="1" title="선택한 상자·타원·글자의 내용을 고칩니다 (Enter)">글자 수정</button><button class="btn" data-hwa="seldel" data-n="1" title="Delete">삭제</button>
+        <span class="seg" title="선택한 도형 여러 개를 맞춥니다">${[["l","왼쪽"],["c","가운데"],["r","오른쪽"],["t","위"],["m","중간"],["b","아래"]].map(([k2,l2])=>`<button class="btn" data-hwal="${k2}" data-n="2">${l2}</button>`).join("")}</span>
+        <span class="seg"><button class="btn" data-hwz="front" data-n="1">맨 앞으로</button><button class="btn" data-hwz="back" data-n="1">맨 뒤로</button></span>
+        <span class="small muted">빈 곳을 끌면 여러 개 선택 · Shift+누르기로 추가 · 방향키로 이동</span>
+      </div>
     </div>`;
 }
 function hwBody(id,q,a,target){
@@ -1422,7 +1474,7 @@ function hwBody(id,q,a,target){
     <div class="hw-pages" id="hwPages">${Array.from({length:n},(_,p)=>`<div class="hw-page" data-p="${p}"><canvas aria-label="${p+1}쪽 손글씨 답안지"></canvas><button class="hw-clr" data-clr="${p}">이 쪽 지우기</button></div>`).join("")}</div>
     <div class="row hw-foot"><button class="btn" data-hwa="add" ${n>=HW_MAXP?"disabled":""}>쪽 추가</button><button class="btn" data-hwa="del" ${n<=1?"disabled":""}>마지막 쪽 삭제</button>
       <span class="sp"></span><span class="small muted">펜슬로 쓰고, 손가락으로 넘깁니다 · 두 손가락 톡: 펜↔지우개 · 최대 ${HW_MAXP}쪽</span></div>
-    <div class="small muted" style="padding:0 10px 8px;line-height:1.5">도식: 「상자·타원·화살표·직선」은 끌어서 그리고(상자·타원은 이어서 글자 입력), 「글자」는 눌러서 입력합니다. 「선택」으로 도형을 누르면 이동·크기 조절이 되고, 선택한 도형을 다시 누르면 글자를 고칠 수 있습니다.</div>
+    <div class="small muted" style="padding:0 10px 8px;line-height:1.5">도식: 「상자·타원·화살표·직선」은 끌어서 그리고(상자·타원은 이어서 글자 입력), 「글자」는 눌러서 입력합니다. 「선택」으로 도형을 누르면 이동·크기 조절이 되고, 선택한 도형을 다시 누르면 글자를 고칠 수 있습니다. 빈 곳을 끌면 여러 개를 한꺼번에 선택하고 복사·붙여넣기·정렬할 수 있습니다.</div>
   </div>
   <div class="row"><button class="btn pen" id="revBtn">AI 첨삭 받기 (손글씨)</button><span class="small muted" id="hwSaved">${a.hw&&a.hw.u?"자동 저장됨 "+new Date(a.hw.u).toLocaleString("ko-KR"):"쓰면 자동으로 저장됩니다"}</span></div>
   <div id="revOut"></div>`;
@@ -1430,7 +1482,11 @@ function hwBody(id,q,a,target){
 function hwModeSeg(hw){ return `<div class="seg" role="group" aria-label="답안 입력 방식"><button class="btn ${hw?"":"on"}" data-hwmode="kb">키보드</button><button class="btn ${hw?"on":""}" data-hwmode="hw">펜슬</button></div>`; }
 function hwPageInit(el,id,p,q,n){
   const cv=el.querySelector("canvas"), k=hwKey(id,p), H=hwH(p);
-  const draw=()=>{ hwDraw(cv,k,q,p,n); hwSelDraw(cv,k); };
+  let mq=null;
+  const draw=()=>{ hwDraw(cv,k,q,p,n); hwSelDraw(cv,k);
+    if(mq){ const c2=cv.getContext("2d"), s2=cv.width/HWW, rx=Math.min(mq.a[0],mq.b[0]), ry=Math.min(mq.a[1],mq.b[1]), rw=Math.abs(mq.b[0]-mq.a[0]), rh=Math.abs(mq.b[1]-mq.a[1]);
+      c2.save(); c2.setTransform(s2,0,0,s2,0,0); c2.fillStyle="rgba(43,125,233,.12)"; c2.strokeStyle="#2b7de9"; c2.lineWidth=2; c2.setLineDash([8,6]); c2.fillRect(rx,ry,rw,rh); c2.strokeRect(rx,ry,rw,rh); c2.restore(); }
+    hwSelUI(); };
   const size=()=>{ const w=el.clientWidth||800, dpr=Math.min(2,window.devicePixelRatio||1); cv.style.height=Math.round(w*H/HWW)+"px"; cv.width=Math.round(w*dpr); cv.height=Math.round(w*H/HWW*dpr); draw(); };
   el._size=size; el._draw=draw; size();
   cv.style.touchAction=HWS.finger?"none":"pan-x pan-y";
@@ -1441,51 +1497,59 @@ function hwPageInit(el,id,p,q,n){
   const prs=(e,first)=>{ const r=e.pointerType==="pen"&&e.pressure>0?Math.min(1,e.pressure):0.5; sp=first?r:sp*0.6+r*0.4; return Math.round(15*sp); };
   const erase=pt=>{ const st=hwStrokes(k); let ch=false; for(let i=st.length-1;i>=0;i--){ if(hwHit(st[i],pt[0],pt[1],32)){ er.items.push({s:st[i],i}); st.splice(i,1); ch=true; } } if(ch) draw(); };
   const preview=()=>{ if(raf) return; raf=requestAnimationFrame(()=>{ raf=0; if(!cur) return; draw(); const ctx=cv.getContext("2d"), sc=cv.width/HWW; ctx.setTransform(sc,0,0,sc,0,0); hwStroke(ctx,cur); }); };
-  // 상자·타원·글자 안의 글자 입력창 (아이패드에서는 펜슬 손글씨 입력도 글자로 바뀝니다)
+  // 도형 안에서 바로 쓰는 글자 입력창: 도형 안쪽에 딱 맞게 겹치고, 모서리 손잡이는 가리지 않음. 바깥을 누르면 완료
   const edit=(s,done)=>{
-    const old=el.querySelector(".hw-ed-wrap"); if(old) old.remove();
-    const r=cv.getBoundingClientRect(), er0=el.getBoundingClientRect(), sc=r.width/HWW, bb=hwShapeBB(s), isT=s.k==="text";
-    const x=bb[0], y=bb[1], w=isT?Math.max(360,bb[2]-bb[0]+100):bb[2]-bb[0], h=isT?Math.max(110,bb[3]-bb[1]+30):bb[3]-bb[1];
+    if(el._edClose) el._edClose(); const old=el.querySelector(".hw-ed-wrap"); if(old) old.remove();
+    const r=cv.getBoundingClientRect(), er0=el.getBoundingClientRect(), sc=r.width/HWW, bb=hwShapeBB(s), isT=s.k==="text", fsz=HW_FS[s.w]||46;
+    let x=bb[0], y=bb[1], w=bb[2]-bb[0], h=bb[3]-bb[1];
+    if(isT){ w=Math.max(360,w+100); h=Math.max(fsz*1.3+16,h+16); }
+    else if(s.k==="ell"){ x+=w*0.14; y+=h*0.14; w*=0.72; h*=0.72; }
+    else { const pd=Math.min(26,w/5,h/5); x+=pd; y+=pd; w-=2*pd; h-=2*pd; }
     const wrap=document.createElement("div"); wrap.className="hw-ed-wrap";
-    wrap.style.cssText=`position:absolute;left:${Math.max(0,x*sc+(r.left-er0.left))}px;top:${Math.max(0,y*sc+(r.top-er0.top))}px;width:${Math.max(150,w*sc)}px;z-index:6`;
-    const ta=document.createElement("textarea"); ta.className="hw-ed"; ta.value=s.tx||""; ta.placeholder=isT?"글자를 입력":"상자 안에 넣을 글자 (비워도 됩니다)";
-    ta.style.cssText=`width:100%;height:${Math.max(56,h*sc)}px;font-size:${Math.max(14,(HW_FS[s.w]||46)*sc)}px;color:${HWCOL[s.c]};text-align:${isT?"left":"center"}`;
-    const bt=document.createElement("button"); bt.type="button"; bt.className="btn pri hw-edok"; bt.textContent="입력 완료"; bt.style.cssText="margin-top:4px;padding:4px 12px";
-    wrap.append(ta,bt); el.appendChild(wrap); ta.focus(); try{ ta.select(); }catch(e){}
-    let fin=false; const close=ok2=>{ if(fin) return; fin=true; const v=ta.value.replace(/\s+$/,""); wrap.remove(); done(ok2?v:null); };
-    bt.onclick=()=>close(true); ta.addEventListener("keydown",e=>{ if(e.key==="Escape") close(false); else if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)) close(true); });
+    wrap.style.cssText=`position:absolute;left:${Math.max(0,x*sc+(r.left-er0.left))}px;top:${Math.max(0,y*sc+(r.top-er0.top))}px;width:${Math.max(48,w*sc)}px;height:${Math.max(34,h*sc)}px;z-index:6`;
+    const ta=document.createElement("textarea"); ta.className="hw-ed"; ta.value=s.tx||""; ta.placeholder="글자";
+    ta.style.cssText=`width:100%;height:100%;font-size:${fsz*sc}px;color:${HWCOL[s.c]};text-align:${isT?"left":"center"}`;
+    const fit=()=>{ if(isT){ ta.style.paddingTop="0"; return; } _mc.font=fsz+"px sans-serif"; const nl=Math.max(1,hwWrap(_mc,ta.value,Math.max(10,w)).length); ta.style.paddingTop=Math.max(0,(Math.max(34,h*sc)-nl*fsz*1.3*sc)/2-4)+"px"; };
+    wrap.append(ta); el.appendChild(wrap); s._ed=1; draw(); fit(); ta.focus(); try{ if(s.tx) ta.setSelectionRange(ta.value.length,ta.value.length); else ta.select(); }catch(e){}
+    const t0=Date.now(); let fin=false;
+    const close=ok2=>{ if(fin) return; fin=true; el._edClose=null; const v=ta.value.replace(/\s+$/,""); delete s._ed; wrap.remove(); done(ok2?v:null); draw(); };
+    ta.addEventListener("input",fit);
+    ta.addEventListener("blur",()=>{ if(fin) return; if(Date.now()-t0<350){ setTimeout(()=>{ if(!fin) ta.focus(); },0); return; } close(true); });
+    ta.addEventListener("keydown",e=>{ if(e.key==="Escape") close(false); else if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)) close(true); });
     el._edClose=()=>close(true);
   };
   const setText=(s,v)=>{ if(v===null) return; const o=s.tx||""; if(v===o) return; HWS.undo.push({k,t:"mod",s,b:{tx:o},a:{tx:v}}); HWS.redo=[]; s.tx=v; draw(); hwDirty(id,p); };
   el._edit=s=>edit(s,v=>setText(s,v));
   cv.addEventListener("pointerdown",e=>{
     if(!ok(e)||(e.pointerType==="mouse"&&e.button!==0)) return;
-    if(el._edClose) el._edClose();
+    if(el._edClose) el._edClose(); HWS.actK=k;
     e.preventDefault(); try{ cv.setPointerCapture(e.pointerId); }catch(x){}
     HWS.drawing=true;
     if(HWS.tool==="eraser"||(e.buttons&32)){ er={k,t:"del",items:[]}; erase(pos(e)); return; }
     if(JSON.stringify((HW[k]&&HW[k].s)||[]).length>HW_LIM){ toast("이 쪽이 가득 찼습니다. "+(p>=DGP?"도식을 줄이거나 지운 뒤 다시 그리세요":"다음 쪽에 이어 쓰세요")); HWS.drawing=false; return; }
     const [x,y]=pos(e), T=HWS.tool;
     if(T==="sel"){
-      const sl=HWS.sel&&HWS.sel.k===k?HWS.sel.s:null; let hi=-1;
-      if(sl) hwHandles(sl).forEach((h,i)=>{ if(hi<0&&Math.hypot(h[0]-x,h[1]-y)<46) hi=i; });
-      const tgt=(sl&&hi>=0)?sl:hwPick(k,[x,y]);
-      if(!tgt){ if(HWS.sel){ HWS.sel=null; hwRedrawAll(); } HWS.drawing=false; return; }
-      const was=!!(HWS.sel&&HWS.sel.s===tgt); HWS.sel={k,s:tgt};
-      mv={s:tgt,hi,start:[x,y],pts0:tgt.pts.map(q2=>q2.slice()),bb0:hwShapeBB(tgt),moved:false,was}; hwRedrawAll(); return; }
+      const shift=e.shiftKey||e.ctrlKey||e.metaKey, cs=(HWS.sel&&HWS.sel.k===k)?hwSels():[], single=cs.length===1?cs[0]:null; let hi=-1;
+      if(single) hwHandles(single).forEach((h,i)=>{ if(hi<0&&Math.hypot(h[0]-x,h[1]-y)<46) hi=i; });
+      const tgt=(single&&hi>=0)?single:hwPick(k,[x,y]);
+      if(!tgt){ mq={a:[x,y],b:[x,y],base:shift?cs:[]}; if(!shift) HWS.sel=null; hwRedrawAll(); return; }
+      if(shift){ hwSetSel(k,cs.includes(tgt)?cs.filter(s2=>s2!==tgt):[...cs,tgt]); HWS.drawing=false; hwRedrawAll(); return; }
+      const was=!!single&&single===tgt, list=cs.includes(tgt)?cs:[tgt]; HWS.sel={k,s:tgt,set:list.slice()};
+      mv={list,tgt,hi:list.length===1?hi:-1,start:[x,y],pts0:list.map(s2=>s2.pts.map(q2=>q2.slice())),bb0:hwUnion(list),moved:false,was}; hwRedrawAll(); return; }
     if(T==="text"){ const s={c:HWS.col,w:HWS.wid,k:"text",tx:"",pts:[[x,y,8],[x,y,8]]}; HWS.drawing=false;
       edit(s,v=>{ if(!v) return; s.tx=v; hwStrokes(k).push(s); HWS.undo.push({k,t:"add",items:[{s}]}); HWS.redo=[]; draw(); hwDirty(id,p); }); return; }
     if(T==="box"||T==="ell"||T==="arrow"||T==="line"){ cur={c:HWS.col,w:HWS.wid,k:T,tx:"",pts:[[x,y,8],[x,y,8]]}; return; }
     cur={c:HWS.col,w:HWS.wid,pts:[[x,y,prs(e,true)]]};
   });
   cv.addEventListener("pointermove",e=>{
-    if(!cur&&!er&&!mv) return; e.preventDefault();
-    if(mv){ const pt=pos(e), dx=pt[0]-mv.start[0], dy=pt[1]-mv.start[1]; if(!mv.moved&&Math.hypot(dx,dy)<10) return; mv.moved=true; const s=mv.s;
+    if(!cur&&!er&&!mv&&!mq) return; e.preventDefault();
+    if(mq){ mq.b=pos(e); draw(); return; }
+    if(mv){ const pt=pos(e), dx=pt[0]-mv.start[0], dy=pt[1]-mv.start[1]; if(!mv.moved&&Math.hypot(dx,dy)<10) return; mv.moved=true; const s=mv.tgt;
       if(mv.hi>=0&&s.k!=="text"){
-        if(s.k==="arrow"||s.k==="line"){ s.pts=mv.pts0.map(q2=>q2.slice()); s.pts[mv.hi]=[Math.max(0,Math.min(HWW,pt[0])),Math.max(0,Math.min(H,pt[1])),8]; }
+        if(s.k==="arrow"||s.k==="line"){ s.pts=mv.pts0[0].map(q2=>q2.slice()); s.pts[mv.hi]=[Math.max(0,Math.min(HWW,pt[0])),Math.max(0,Math.min(H,pt[1])),8]; }
         else { let [x0,y0,x1,y1]=mv.bb0; const i=mv.hi; if(i%2===0) x0=pt[0]; else x1=pt[0]; if(i<2) y0=pt[1]; else y1=pt[1];
           s.pts=[[Math.min(x0,x1),Math.min(y0,y1),8],[Math.max(x0,x1),Math.max(y0,y1),8]]; }
-      } else { const b=mv.bb0, ddx=Math.max(-b[0],Math.min(HWW-b[2],dx)), ddy=Math.max(-b[1],Math.min(H-b[3],dy)); s.pts=mv.pts0.map(q2=>[Math.round(q2[0]+ddx),Math.round(q2[1]+ddy),q2[2]]); }
+      } else { const b=mv.bb0, ddx=Math.max(-b[0],Math.min(HWW-b[2],dx)), ddy=Math.max(-b[1],Math.min(H-b[3],dy)); mv.list.forEach((s2,i)=>{ s2.pts=mv.pts0[i].map(q2=>[Math.round(q2[0]+ddx),Math.round(q2[1]+ddy),q2[2]]); }); }
       draw(); return; }
     if(cur&&cur.k){ const pt=pos(e); cur.pts[1]=[pt[0],pt[1],8]; preview(); return; }
     const evs=(e.getCoalescedEvents&&e.getCoalescedEvents())||[]; for(const ev of (evs.length?evs:[e])){
@@ -1495,9 +1559,12 @@ function hwPageInit(el,id,p,q,n){
   });
   const end=()=>{
     if(er){ if(er.items.length){ HWS.undo.push(er); HWS.redo=[]; hwDirty(id,p); } er=null; }
+    if(mq){ const m=mq; mq=null; const rx0=Math.min(m.a[0],m.b[0]), ry0=Math.min(m.a[1],m.b[1]), rx1=Math.max(m.a[0],m.b[0]), ry1=Math.max(m.a[1],m.b[1]);
+      if(rx1-rx0>=12||ry1-ry0>=12){ const hit=hwStrokes(k).filter(s2=>{ if(!s2.k) return false; const b=hwShapeBB(s2); return b[0]>=rx0&&b[2]<=rx1&&b[1]>=ry0&&b[3]<=ry1; }); hwSetSel(k,[...new Set([...m.base,...hit])]); }
+      hwRedrawAll(); }
     if(mv){ const m=mv; mv=null;
-      if(m.moved){ HWS.undo.push({k,t:"mod",s:m.s,b:{pts:m.pts0},a:{pts:m.s.pts.map(q2=>q2.slice())}}); HWS.redo=[]; hwDirty(id,p); }
-      else if(m.was&&m.s.k!=="line"&&m.s.k!=="arrow") el._edit(m.s); }
+      if(m.moved){ HWS.undo.push({k,t:"mods",list:m.list.map((s2,i)=>({s:s2,b:{pts:m.pts0[i]},a:{pts:s2.pts.map(q2=>q2.slice())}}))}); HWS.redo=[]; hwDirty(id,p); }
+      else if(m.was&&m.tgt.k!=="line"&&m.tgt.k!=="arrow") el._edit(m.tgt); }
     if(cur&&cur.k){ const s=cur, a0=s.pts[0], b0=s.pts[1]; cur=null; if(raf){ cancelAnimationFrame(raf); raf=0; }
       if(Math.hypot(b0[0]-a0[0],b0[1]-a0[1])<28){ draw(); }
       else { if(s.k==="box"||s.k==="ell"){ const bb=hwShapeBB(s); s.pts=[[bb[0],bb[1],8],[bb[2],bb[3],8]]; }
@@ -1515,7 +1582,7 @@ function hwPageInit(el,id,p,q,n){
   cv.addEventListener("touchmove",e=>{ if(tt&&[...e.touches].some((t,i)=>tt.p[i]&&Math.hypot(t.clientX-tt.p[i][0],t.clientY-tt.p[i][1])>12)) tt=null; },{passive:true});
   cv.addEventListener("touchend",e=>{ if(tt && e.touches.length===0 && Date.now()-tt.t<350){ hwToggleTool(); } tt=null; },{passive:true});
 }
-function hwSetTool(t){ HWS.tool=t; document.querySelectorAll("[data-hwt]").forEach(b=>b.classList.toggle("on",b.dataset.hwt===t)); if(t!=="sel"&&HWS.sel){ HWS.sel=null; hwRedrawAll(); } }
+function hwSetTool(t){ HWS.tool=t; document.querySelectorAll("[data-hwt]").forEach(b=>b.classList.toggle("on",b.dataset.hwt===t)); if(t!=="sel"&&HWS.sel){ HWS.sel=null; hwRedrawAll(); } hwSelUI(); }
 function hwToggleTool(){ hwSetTool(HWS.tool==="eraser"?"pen":"eraser"); toast(HWS.tool==="eraser"?"지우개":"펜"); }
 function hwMount(id,q,dgOnly){
   if(HWS.qid!==id){ HWS.undo=[]; HWS.redo=[]; HWS.qid=id; }
@@ -1527,14 +1594,14 @@ function hwMount(id,q,dgOnly){
   document.querySelectorAll("[data-hwc]").forEach(b=>b.onclick=()=>{ HWS.col=+b.dataset.hwc; if(HWS.tool==="eraser") hwSetTool("pen"); setOn("[data-hwc]","hwc",HWS.col); hwRestyle(id,"c",HWS.col); });
   $("#hwFinger").onchange=e=>{ HWS.finger=e.target.checked; localStorage.setItem("qe-hw-finger",HWS.finger?"1":"0"); document.querySelectorAll(".hw-page canvas").forEach(c=>c.style.touchAction=HWS.finger?"none":"pan-x pan-y"); };
   hwBindClr(id);
+  document.querySelectorAll("[data-hwal]").forEach(b=>b.onclick=()=>hwAlign(b.dataset.hwal));
+  document.querySelectorAll("[data-hwz]").forEach(b=>b.onclick=()=>hwOrder(b.dataset.hwz==="front"));
   document.querySelectorAll("[data-hwa]").forEach(b=>b.onclick=async()=>{
     const a=b.dataset.hwa;
     if(a==="undo"){ const op=HWS.undo.pop(); if(op){ hwApply(op,true); HWS.redo.push(op); } return; }
     if(a==="redo"){ const op=HWS.redo.pop(); if(op){ hwApply(op,false); HWS.undo.push(op); } return; }
-    if(a==="seldel"||a==="seledit"){ const sl=HWS.sel; if(!sl||!hwStrokes(sl.k).includes(sl.s)){ toast("먼저 「선택」 도구로 도형이나 글자를 눌러 선택하세요"); return; }
-      const i2=sl.k.lastIndexOf("_"), p2=+sl.k.slice(i2+1), el=document.querySelector(`.hw-page[data-p="${p2}"]`); if(!el) return;
-      if(a==="seledit"){ if(sl.s.k==="line"||sl.s.k==="arrow"){ toast("직선·화살표에는 글자가 없습니다"); return; } el._edit(sl.s); return; }
-      const st=hwStrokes(sl.k), ix=st.indexOf(sl.s); st.splice(ix,1); HWS.undo.push({k:sl.k,t:"del",items:[{s:sl.s,i:ix}]}); HWS.redo=[]; HWS.sel=null; el._draw(); hwDirty(id,p2); return; }
+    if(a==="copy"){ hwCopy(); return; } if(a==="paste"){ hwPaste(); return; } if(a==="dup"){ if(hwCopy(true)) hwPaste(); return; } if(a==="selall"){ hwSelAll(); return; }
+    if(a==="seldel"){ hwDel(); return; } if(a==="seledit"){ hwEditSel(); return; }
     hwFlush(); const ans=S.answers[id]||(S.answers[id]={}), n0=hwPages(id);
     if(a==="add"&&n0<HW_MAXP){ ans.hw=Object.assign({},ans.hw,{n:n0+1}); saveAnswer(id); render(); setTimeout(()=>{ const pg=document.querySelector(`.hw-page[data-p="${n0}"]`); if(pg) pg.scrollIntoView({behavior:"smooth",block:"start"}); },50); }
     if(a==="del"&&n0>1){ const k=hwKey(id,n0-1);
@@ -1551,8 +1618,7 @@ function hwBindClr(id){
     const el=document.querySelector(`.hw-page[data-p="${p}"]`); el._draw(); hwDirty(id,p); toast((p>=DGP?"도식":(p+1)+"쪽")+"을 지웠습니다. 실행취소로 되돌릴 수 있습니다"); });
 }
 function hwRestyle(id,f,v){   // 선택한 도형이 있으면 색·굵기(글자 크기)를 바로 바꿈
-  const sl=HWS.sel; if(!sl||!hwStrokes(sl.k).includes(sl.s)||sl.s[f]===v) return; sl.s[f]=v; hwRedrawAll();
-  const i=sl.k.lastIndexOf("_"); hwDirty(id,+sl.k.slice(i+1)); }
+  const list=hwSels().filter(s=>s[f]!==v); if(!list.length) return; list.forEach(s=>{ s[f]=v; }); hwRedrawAll(); hwDirty(id,hwPageOf(HWS.sel.k).p); }
 let hwRsz=null; window.addEventListener("resize",()=>{ clearTimeout(hwRsz); hwRsz=setTimeout(()=>document.querySelectorAll(".hw-page").forEach(el=>el._size&&el._size()),150); });
 /* 첨부한 손글씨 사진 보관·표시 (문서 h_<문항>_ph) */
 function phCompress(file){ return new Promise((res,rej)=>{ const u=URL.createObjectURL(file), im=new Image();
