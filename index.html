@@ -272,7 +272,9 @@ textarea.sheet.blk-t.first{min-height:300px}
 .blk-d{border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--sheet2)}
 .blk-h{display:flex;gap:6px;align-items:center;padding:6px 10px}
 .blk-h .btn{padding:3px 9px;font-size:13px}
-#blkTools .hw-tools{position:sticky;top:62px;z-index:4}
+#blkTools{position:fixed;left:50%;transform:translateX(-50%);bottom:10px;z-index:30;width:min(96vw,980px);max-height:40vh;overflow:auto;border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.28);background:var(--sheet2)}
+#blkTools.off{display:none}
+#blkTools .hw-tools{position:static;border-bottom:0;background:transparent}
 .blk-g{border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--sheet2)}
 .kbt-wrap{overflow-x:auto;padding:0 10px 10px}
 table.kbt{border-collapse:collapse;width:100%;table-layout:fixed;min-width:360px}
@@ -1137,6 +1139,10 @@ function kbWire(id,q){
     x.onkeydown=e=>{ if(e.key==="Enter"&&!e.isComposing){ e.preventDefault(); const td=x.closest("td"), tr=td.parentNode, nx=tr.nextElementSibling; if(nx){ const n=nx.children[td.cellIndex]; if(n) n.querySelector("input").focus(); } } }; });
   box.querySelectorAll("[data-bk]").forEach(b=>b.onclick=()=>kbAct(id,q,b.dataset.bk,[...box.children].indexOf(b.closest(".blk"))));
   box.querySelectorAll(".hw-page").forEach(el=>hwPageInit(el,id,+el.dataset.p,q,1)); hwBindClr(id); upd();
+  // 도구 줄은 화면 아래에 떠 있고, 도식 칸이 화면에 보이는 동안만 나타남(스크롤해도 손 닿는 거리 유지)
+  if(KB.io) KB.io.disconnect(); const tb=$("#blkTools"), vis=new Set(); if(tb){ tb.classList.add("off");
+    KB.io=new IntersectionObserver(es=>{ es.forEach(e=>e.isIntersecting?vis.add(e.target):vis.delete(e.target)); tb.classList.toggle("off",!vis.size); });
+    box.querySelectorAll(".blk-d").forEach(el=>KB.io.observe(el)); }
 }
 function kbRender(id,q,bl){ bl=kbNorm(bl); const box=$("#blks"); box.innerHTML=kbBlocksInner(bl); (S.answers[id]||(S.answers[id]={})).bdraft=bl; lsSave();
   $("#blkTools").hidden=!bl.some(b=>b.t==="d"); KB.sel=null; kbWire(id,q); }
