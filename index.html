@@ -1140,6 +1140,23 @@ function kbWire(id,q){
     const mem=()=>{ KB.sel={ta,pos:ta.selectionStart}; }; ["blur","keyup","click","select"].forEach(ev=>ta.addEventListener(ev,mem)); });
   box.querySelectorAll(".blk-g input").forEach(x=>{ x.oninput=()=>{ upd(); draftSave(); };
     x.onkeydown=e=>{ if(e.key==="Enter"&&!e.isComposing){ e.preventDefault(); const td=x.closest("td"), tr=td.parentNode, nx=tr.nextElementSibling; if(nx){ const n=nx.children[td.cellIndex]; if(n) n.querySelector("input").focus(); } } }; });
+  // 표 칸에 붙여넣기: 표(HTML)·탭 구분·| 구분 글을 칸마다 나눠 넣음(모자라는 행·열은 한도 안에서 늘림)
+  box.querySelectorAll(".blk-g input").forEach(x=>{ x.onpaste=e=>{
+    const cd=e.clipboardData; if(!cd) return; const html=cd.getData("text/html")||"", txt=cd.getData("text/plain")||""; let rows=null;
+    if(/<table/i.test(html)){ try{ const d=new DOMParser().parseFromString(html,"text/html"); const t=d.querySelector("table");
+      if(t) rows=[...t.querySelectorAll("tr")].map(tr=>[...tr.children].filter(c=>/^t[dh]$/i.test(c.tagName)).map(c=>c.textContent.replace(/\s+/g," ").trim())).filter(r=>r.length); }catch(_){ rows=null; } }
+    if(!rows||!rows.length){ const ls=txt.replace(/\r/g,"").split("\n"); while(ls.length&&!ls[ls.length-1].trim()) ls.pop();
+      if(ls.length&&ls.every(l=>/^\s*\|/.test(l))) rows=ls.filter(l=>!/^[\s|:-]+$/.test(l)||!/-/.test(l)).map(l=>l.trim().replace(/^\||\|$/g,"").split("|").map(s=>s.trim()));
+      else if(ls.length>1||txt.includes("\t")) rows=ls.map(l=>l.split("\t").map(s=>s.trim())); }
+    if(!rows||!rows.length||(rows.length===1&&rows[0].length===1)) return; // 한 칸짜리는 보통 붙여넣기
+    e.preventDefault();
+    const bi=[...box.children].indexOf(x.closest(".blk")), td=x.closest("td"), r0=td.parentNode.rowIndex, c0=td.cellIndex;
+    const bl=kbDom(), g=kbGrid(bl[bi]); let cut=false;
+    rows.forEach((row,ri)=>row.forEach((v,ci)=>{ const R=r0+ri, C=c0+ci; if(R>=KB_MAXR||C>=KB_MAXC){ cut=true; return; }
+      while(g.length<=R) g.push(g[0].map(()=>"")); if(g[0].length<=C) g.forEach(r=>{ while(r.length<=C) r.push(""); }); g[R][C]=v; }));
+    bl[bi]={t:"g",r:g.map(r=>r.join("\t"))}; kbRender(id,q,bl);
+    toast("표 칸에 나눠 붙여넣었습니다"+(cut?" (표 크기 한도를 넘는 부분은 제외)":""));
+    kbSyncDraft(id); lsSave(); }; });
   box.querySelectorAll("[data-bk]").forEach(b=>b.onclick=()=>kbAct(id,q,b.dataset.bk,[...box.children].indexOf(b.closest(".blk"))));
   box.querySelectorAll(".hw-page").forEach(el=>hwPageInit(el,id,+el.dataset.p,q,1)); hwBindClr(id); upd();
   // 도구 줄은 화면 아래에 떠 있고, 도식 칸이 화면에 보이는 동안만 나타남(스크롤해도 손 닿는 거리 유지)
